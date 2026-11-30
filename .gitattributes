@@ -3,6 +3,8 @@
 *.py   text eol=lf
 *.idl  text eol=lf
 Dockerfile text eol=lf
+*.Dockerfile text eol=lf
+mvnw   text eol=lf
 *.ps1  text eol=crlf
 *.cmd  text eol=crlf
 *.png  binary
