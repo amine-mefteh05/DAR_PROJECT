@@ -68,6 +68,7 @@ final class ScreenshotTour {
         }
         PauseTransition wait = new PauseTransition(Duration.seconds(4));
         wait.setOnFinished(e -> {
+            bringToFront();
             save(String.format("live-%02d.png", frame), scene.snapshot(null));
             capture(frame + 1, frames);
         });
@@ -107,6 +108,7 @@ final class ScreenshotTour {
             return;
         }
         Step step = steps.get(index);
+        bringToFront();
         shell.navigate(step.page(), step.argument());
         PauseTransition wait = new PauseTransition(Duration.seconds(step.waitSeconds()));
         wait.setOnFinished(e -> {
@@ -119,6 +121,18 @@ final class ScreenshotTour {
             run(steps, index + 1);
         });
         wait.play();
+    }
+
+    static void saveScene(Scene scene, Path directory, String file) {
+        new ScreenshotTour(scene, null, null, directory).save(file, scene.snapshot(null));
+    }
+
+    /** WebKit does not paint hidden windows: keep the console visible and in front while capturing. */
+    private void bringToFront() {
+        if (scene.getWindow() instanceof javafx.stage.Stage stage) {
+            stage.setIconified(false);
+            stage.toFront();
+        }
     }
 
     private void save(String file, WritableImage image) {

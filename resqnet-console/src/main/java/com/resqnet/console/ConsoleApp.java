@@ -54,7 +54,16 @@ public final class ConsoleApp extends Application {
         stage.show();
 
         String autoLogin = System.getProperty("resqnet.autologin");
-        if (autoLogin != null) {
+        String screenshots = System.getProperty("resqnet.screenshots");
+        if (autoLogin != null && screenshots != null) {
+            // documentation tour: capture the sign-in screen first
+            javafx.animation.PauseTransition wait = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(2.5));
+            wait.setOnFinished(e -> {
+                ScreenshotTour.saveScene(scene, java.nio.file.Path.of(screenshots), "00-login.png");
+                login.autoLogin(autoLogin);
+            });
+            wait.play();
+        } else if (autoLogin != null) {
             login.autoLogin(autoLogin);
         }
     }
