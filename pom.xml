@@ -16,6 +16,7 @@
     <module>resqnet-common</module>
     <module>resqnet-server</module>
     <module>resqnet-field-sim</module>
+    <module>resqnet-console</module>
   </modules>
 
   <properties>

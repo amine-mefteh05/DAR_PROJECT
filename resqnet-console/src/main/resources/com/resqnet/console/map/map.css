@@ -1,0 +1,289 @@
+html, body, #map {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: #0b1220;
+  font-family: "Segoe UI", Arial, sans-serif;
+  overflow: hidden;
+}
+
+.leaflet-container {
+  background: #0b1220;
+}
+
+/*
+ * Navy tint of the Esri dark-gray basemap. A translucent layer is used instead of CSS filters:
+ * filtered layers are composited at 1x by the JavaFX WebView on high-DPI displays (only a quarter of
+ * the map would be painted).
+ */
+.tint-layer {
+  position: absolute;
+  left: -100000px;
+  top: -100000px;
+  width: 200000px;
+  height: 200000px;
+  background: rgba(10, 24, 60, 0.42);
+  pointer-events: none;
+}
+
+.zoomed-out .team-code {
+  display: none;
+}
+
+.leaflet-control-attribution {
+  background: rgba(10, 15, 28, 0.75) !important;
+  color: #7d8ba5 !important;
+  font-size: 10px;
+}
+
+.leaflet-control-attribution a {
+  color: #8fb3ff !important;
+}
+
+.leaflet-bar a {
+  background: #142039 !important;
+  color: #cfd8e8 !important;
+  border-bottom-color: #24324f !important;
+}
+
+.leaflet-bar {
+  border: 1px solid #24324f !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4) !important;
+}
+
+#offline-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  background: rgba(245, 192, 74, 0.14);
+  border: 1px solid rgba(245, 192, 74, 0.5);
+  color: #f5c862;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.hidden {
+  display: none;
+}
+
+/* ---------------------------------------------------------- incidents */
+
+.inc {
+  position: relative;
+  width: 34px;
+  height: 34px;
+}
+
+.inc-core {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+.inc-core img {
+  width: 16px;
+  height: 16px;
+}
+
+.sev4 .inc-core { background: #ff4d4f; }
+.sev3 .inc-core { background: #ff8a3d; }
+.sev2 .inc-core { background: #e0a92e; }
+.sev1 .inc-core { background: #2fbf7a; }
+
+.inc-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.attention .inc-ring {
+  animation: pulse 1.8s ease-out infinite;
+}
+
+.sev4 .inc-ring { background: rgba(255, 77, 79, 0.55); }
+.sev3 .inc-ring { background: rgba(255, 138, 61, 0.5); }
+.sev2 .inc-ring { background: rgba(245, 192, 74, 0.45); }
+.sev1 .inc-ring { background: rgba(61, 214, 140, 0.45); }
+
+@keyframes pulse {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(2.3); opacity: 0; }
+}
+
+.inc.selected .inc-core {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(76, 141, 255, 0.65), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+.inc-rank {
+  position: absolute;
+  right: -7px;
+  top: -6px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: #0a0f1c;
+  border: 1px solid #4c8dff;
+  color: #cfe0ff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+/* ---------------------------------------------------------- teams */
+
+.team-marker {
+  transition: transform 1.9s linear;
+}
+
+.leaflet-zoom-anim .team-marker, .no-anim .team-marker {
+  transition: none;
+}
+
+.team {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.team-box {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: #101a2e;
+  border: 2px solid #3dd68c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+.team-box img {
+  width: 14px;
+  height: 14px;
+}
+
+.team-code {
+  margin-top: 2px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(10, 15, 28, 0.85);
+  color: #cfd8e8;
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.st-AVAILABLE .team-box { border-color: #3dd68c; }
+.st-EN_ROUTE .team-box { border-color: #4c8dff; background: #12244a; }
+.st-ON_SCENE .team-box { border-color: #b57bff; background: #24173f; }
+.st-RETURNING .team-box { border-color: #2bc7c9; }
+.st-OUT_OF_SERVICE .team-box { border-color: #6b7a93; opacity: 0.55; }
+
+.team.lost .team-box {
+  border-color: #ff4d4f;
+  border-style: dashed;
+  animation: blink 1.2s ease-in-out infinite;
+}
+
+.team.lost .team-code {
+  background: rgba(255, 77, 79, 0.85);
+  color: #fff;
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.team.selected .team-box {
+  box-shadow: 0 0 0 4px rgba(76, 141, 255, 0.65), 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------------------------------------------------------- centers */
+
+.center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.center-box {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #3b7bf6, #7a5cff);
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.6);
+}
+
+.center-box img {
+  width: 17px;
+  height: 17px;
+}
+
+.center-code {
+  margin-top: 3px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(59, 123, 246, 0.9);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------- routes */
+
+.route-enroute {
+  stroke-dasharray: 6 8;
+  animation: dash 1s linear infinite;
+}
+
+@keyframes dash {
+  to { stroke-dashoffset: -14; }
+}
+
+/* ---------------------------------------------------------- tooltips */
+
+.leaflet-tooltip.rq-tip {
+  background: #131f37;
+  color: #e6ecf7;
+  border: 1px solid #2a3a5c;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  font-size: 11.5px;
+  padding: 6px 9px;
+}
+
+.leaflet-tooltip.rq-tip::before {
+  display: none;
+}
+
+.rq-tip b {
+  color: #ffffff;
+}
+
+.rq-tip .muted {
+  color: #8796b1;
+}

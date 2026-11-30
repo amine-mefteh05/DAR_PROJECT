@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RESQNET map</title>
+  <link rel="stylesheet" href="leaflet/leaflet.css">
+  <link rel="stylesheet" href="map.css">
+  <!-- JavaFX WebView composites 3D-transformed layers incorrectly on scaled (HiDPI) displays:
+       make Leaflet position tiles and markers with 2D transforms. Must be set before leaflet.js loads. -->
+  <script>window.L_DISABLE_3D = true;</script>
+  <script src="leaflet/leaflet.js"></script>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="offline-banner" class="hidden">Offline map mode: base tiles unavailable, positions remain exact</div>
+  <script src="map.js"></script>
+</body>
+</html>
