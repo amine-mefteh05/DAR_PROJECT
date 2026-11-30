@@ -77,6 +77,9 @@ public final class ConsoleState {
     private final Map<String, TelemetryUpdate> pendingTelemetry = new ConcurrentHashMap<>();
     private final PauseTransition dashboardDebounce = new PauseTransition(Duration.millis(600));
     private final List<Timeline> timelines = new ArrayList<>();
+    /** Snapshot requests issued (FX thread) and entities modified by events since a given request. */
+    private long requestEpoch;
+    private final Map<String, Long> touched = new java.util.HashMap<>();
 
     public ConsoleState(Backend backend) {
         this.backend = backend;
@@ -113,12 +116,17 @@ public final class ConsoleState {
         timelines.clear();
     }
 
-    /** Full snapshot through RMI (login, periodic safety resync, manual refresh). */
+    /**
+     * Full snapshot through RMI (login, periodic safety resync). The snapshot may be older than JMS events
+     * applied while it was in flight, so it is merged, never blindly copied: versions decide for incidents
+     * and teams, and entries touched by events after the request are kept as they are.
+     */
     public void loadAll() {
         String token = backend.token();
         if (token == null) {
             return;
         }
+        long epoch = beginSnapshot();
         Async.call(() -> new Snapshot(
                 backend.incidents().list(token, false),
                 backend.teams().list(token),
@@ -128,24 +136,69 @@ public final class ConsoleState {
                 backend.monitoring().recentEvents(token, 120)))
                 .whenComplete((s, error) -> Platform.runLater(() -> {
                     serverReachable.set(error == null || !Async.isConnectivityProblem(error));
-                    if (error != null) {
-                        return;
+                    if (error == null) {
+                        merge(s, epoch);
                     }
-                    incidents.setAll(s.incidents());
-                    teams.setAll(s.teams());
-                    assignments.setAll(s.assignments());
-                    priorities.clear();
-                    s.priorities().forEach(p -> priorities.put(p.incidentCode(), p));
-                    mutualAid.setAll(s.mutualAid());
-                    journal.setAll(s.events());
-                    lastSync.set(Instant.now());
-                    positionsVersion.set(positionsVersion.get() + 1);
                 }));
         refreshDashboard();
         refreshMonitoring();
     }
 
-    private record Snapshot(List<IncidentDto> incidents, List<TeamDto> teams, List<AssignmentDto> assignments,
+    /** Opens a snapshot request: entities changed by events from now on win over that snapshot (FX thread). */
+    long beginSnapshot() {
+        return ++requestEpoch;
+    }
+
+    /** Merges a snapshot requested at {@code epoch} (FX thread; package-private for tests). */
+    void merge(Snapshot s, long epoch) {
+        s.incidents().forEach(i -> upsertIfNewer(incidents, i, IncidentDto::code, IncidentDto::version));
+        s.teams().forEach(t -> upsertIfNewer(teams, t, TeamDto::code, TeamDto::version));
+
+        Map<Long, AssignmentDto> active = new java.util.HashMap<>();
+        s.assignments().forEach(a -> active.put(a.id(), a));
+        assignments.removeIf(a -> !active.containsKey(a.id()) && !touchedSince("A" + a.id(), epoch));
+        for (AssignmentDto a : s.assignments()) {
+            if (!touchedSince("A" + a.id(), epoch)) {
+                assignments.removeIf(x -> x.id() == a.id());
+                assignments.add(a);
+            }
+        }
+
+        Instant current = priorities.values().stream().map(IncidentPriorityDto::computedAt)
+                .filter(java.util.Objects::nonNull).max(Instant::compareTo).orElse(Instant.EPOCH);
+        Instant fetched = s.priorities().stream().map(IncidentPriorityDto::computedAt)
+                .filter(java.util.Objects::nonNull).max(Instant::compareTo).orElse(Instant.EPOCH);
+        if (!fetched.isBefore(current)) {
+            priorities.clear();
+            s.priorities().forEach(p -> priorities.put(p.incidentCode(), p));
+        }
+
+        for (MutualAidDto m : s.mutualAid()) {
+            boolean stale = mutualAid.stream().anyMatch(x -> x.id() == m.id()
+                    && x.status() != MutualAidStatus.PENDING && m.status() == MutualAidStatus.PENDING);
+            if (!stale) {
+                mutualAid.removeIf(x -> x.id() == m.id());
+                mutualAid.add(m);
+            }
+        }
+        mutualAid.sort(java.util.Comparator.comparing(MutualAidDto::createdAt).reversed());
+
+        Map<Long, SystemEventDto> entries = new java.util.HashMap<>();
+        journal.forEach(e -> entries.put(e.id(), e));
+        s.events().forEach(e -> entries.put(e.id(), e));
+        journal.setAll(entries.values().stream()
+                .sorted(java.util.Comparator.comparingLong(SystemEventDto::id).reversed()).limit(200).toList());
+
+        lastSync.set(Instant.now());
+        positionsVersion.set(positionsVersion.get() + 1);
+    }
+
+    private boolean touchedSince(String key, long epoch) {
+        Long touchedAt = touched.get(key);
+        return touchedAt != null && touchedAt >= epoch;
+    }
+
+    record Snapshot(List<IncidentDto> incidents, List<TeamDto> teams, List<AssignmentDto> assignments,
                             List<IncidentPriorityDto> priorities, List<MutualAidDto> mutualAid,
                             List<SystemEventDto> events) {
     }
@@ -209,6 +262,7 @@ public final class ConsoleState {
             }
             case ASSIGNMENT_CREATED, ASSIGNMENT_UPDATED -> {
                 AssignmentDto a = event.payloadAs(AssignmentDto.class);
+                touched.put("A" + a.id(), requestEpoch);
                 assignments.removeIf(x -> x.id() == a.id());
                 if (a.status().isActive()) {
                     assignments.add(0, a);
@@ -225,7 +279,8 @@ public final class ConsoleState {
                 if (journal.size() > 200) {
                     journal.remove(200, journal.size());
                 }
-                if (entry.level() != EventLevel.INFO) {
+                // Mutual-aid traffic has its own targeted notifications (coordination topic): no duplicate toast.
+                if (entry.level() != EventLevel.INFO && !entry.type().startsWith("MUTUAL_AID")) {
                     notice(new Notice(entry.at(), entry.level(), titleFor(entry), entry.message(), entry.refCode(),
                             entry.refCode() != null && entry.refCode().startsWith("INC") ? "incidents" : "monitoring"));
                 }
@@ -295,11 +350,25 @@ public final class ConsoleState {
         return switch (e.type()) {
             case "INCIDENT_REPORTED" -> e.level() == EventLevel.CRITICAL ? "Critical emergency" : "New emergency";
             case "LINK_LOST" -> "Radio link lost";
-            case "MUTUAL_AID_REQUESTED" -> "Mutual aid requested";
             case "ASSIGNMENT_CANCELLED" -> "Team recalled";
             default -> e.type().startsWith("SERVICE_") ? "Service status changed"
                     : e.type().startsWith("LINK_CUT") ? "Simulation" : "Operational alert";
         };
+    }
+
+    /** Snapshot merge: replaces only with a strictly newer version (equal versions keep the live position data). */
+    private static <T> void upsertIfNewer(ObservableList<T> list, T value, Function<T, String> key,
+                                          Function<T, Long> version) {
+        String k = key.apply(value);
+        for (int i = 0; i < list.size(); i++) {
+            if (key.apply(list.get(i)).equals(k)) {
+                if (version.apply(list.get(i)) < version.apply(value)) {
+                    list.set(i, value);
+                }
+                return;
+            }
+        }
+        list.add(value);
     }
 
     private static <T> void upsert(ObservableList<T> list, T value, Function<T, String> key, Function<T, Long> version) {

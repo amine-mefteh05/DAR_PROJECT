@@ -66,12 +66,17 @@ public final class ConsoleApp extends Application {
         shell = new MainShell(backend, state, config, mapIcons, this::logout);
         scene.setRoot(shell.root());
         // JNDI lookups and the JMS connection may block: never on the FX thread.
+        // Subscribe-then-snapshot: topic subscriptions are not durable, so a second snapshot is taken once the
+        // subscription is live; anything published before it is in the snapshot, anything after is delivered.
         Async.run(() -> {
             feed.start(session.center().code(), state::onLiveEvent);
             return null;
-        }, ok -> log.info("Live feed connected"), message -> shell.toast(EventLevel.WARNING, "Live feed unavailable",
+        }, ok -> {
+            log.info("Live feed connected");
+            state.loadAll();
+        }, message -> shell.toast(EventLevel.WARNING, "Live feed unavailable",
                 "JMS broker unreachable (" + message + "): data is refreshed through RMI only."));
-        state.loadAll();
+        state.loadAll(); // immediate first paint
         state.startSync();
         String screenshots = System.getProperty("resqnet.screenshots");
         if (screenshots != null) {
