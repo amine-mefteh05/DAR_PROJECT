@@ -1,0 +1,12 @@
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} %-5level [console] %logger{20} %msg%n</pattern>
+    </encoder>
+  </appender>
+  <logger name="com.resqnet" level="INFO"/>
+  <logger name="org.apache.activemq" level="WARN"/>
+  <root level="WARN">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>
