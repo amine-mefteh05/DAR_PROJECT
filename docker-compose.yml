@@ -1,0 +1,61 @@
+# RESQNET - infrastructure and backend services.
+#   docker compose up -d                 -> PostgreSQL, Artemis, decision engine (CORBA) and coordination server
+#   docker compose up -d postgres artemis decision-engine   -> infrastructure only (run the server from the IDE)
+# The JavaFX console and the field-unit simulator run on the host (see README).
+name: resqnet
+
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    container_name: resqnet-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-resqnet}
+      POSTGRES_USER: ${POSTGRES_USER:-resqnet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-resqnet-dev-password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  artemis:
+    image: apache/artemis:2.57.0
+    container_name: resqnet-artemis
+    environment:
+      ARTEMIS_USER: ${ARTEMIS_USER:-resqnet}
+      ARTEMIS_PASSWORD: ${ARTEMIS_PASSWORD:-resqnet-dev-password}
+      ANONYMOUS_LOGIN: "false"
+    ports:
+      - "61616:61616"   # Core/JMS acceptor
+      - "8161:8161"     # Web console (http://localhost:8161/console)
+    volumes:
+      - artemis-data:/var/lib/artemis-instance
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/61616"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  decision-engine:
+    build:
+      context: .
+      dockerfile: decision-engine/Dockerfile
+      target: runtime
+    image: resqnet/decision-engine:1.0.0
+    container_name: resqnet-decision-engine
+    environment:
+      ENGINE_PORT: "1050"
+      ENGINE_LOG_LEVEL: INFO
+    ports:
+      - "1050:1050"     # CORBA / IIOP
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  artemis-data:
