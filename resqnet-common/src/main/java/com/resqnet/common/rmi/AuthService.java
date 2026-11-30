@@ -2,7 +2,7 @@ package com.resqnet.common.rmi;
 
 import com.resqnet.common.dto.OperatorSession;
 import com.resqnet.common.dto.ServerInfo;
-import com.resqnet.common.error.AuthenticationException;
+import com.resqnet.common.error.ResqnetException;
 import java.rmi.Remote;
 import java.rmi.RemoteException;
 
@@ -12,8 +12,11 @@ public interface AuthService extends Remote {
     /** Public, unauthenticated: used by clients to test connectivity and display the server version. */
     ServerInfo serverInfo() throws RemoteException;
 
-    /** The password is passed as a char array so the caller can wipe it after the call. */
-    OperatorSession login(String username, char[] password) throws RemoteException, AuthenticationException;
+    /**
+     * Opens a session. Fails with an AuthenticationException for bad credentials or a locked account.
+     * The password is passed as a char array so the caller can wipe it after the call.
+     */
+    OperatorSession login(String username, char[] password) throws RemoteException, ResqnetException;
 
     void logout(String token) throws RemoteException;
 }
