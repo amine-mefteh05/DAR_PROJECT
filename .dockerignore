@@ -1,0 +1,13 @@
+# Keep build contexts small: only sources are needed inside images.
+.git
+.idea
+.vscode
+**/target
+**/__pycache__
+**/.pytest_cache
+docs
+scripts
+logs
+*.md
+!decision-engine/README.md
+.env

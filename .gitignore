@@ -1,0 +1,31 @@
+# Build output
+target/
+**/target/
+*.class
+dependency-reduced-pom.xml
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+.factorypath
+*.swp
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+decision-engine/generated/
+
+# Runtime / local configuration
+.env
+logs/
+*.log
+/screenshots-tmp/
+
+# OS
+.DS_Store
+Thumbs.db
