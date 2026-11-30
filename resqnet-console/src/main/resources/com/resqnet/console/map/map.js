@@ -18,6 +18,7 @@
   var routes = {};
   var selected = null;
   var offline = false;
+  var tileStats = { loaded: 0, errors: 0 };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -72,6 +73,12 @@
     map = L.map('map', { zoomControl: true, attributionControl: true, preferCanvas: false, maxZoom: 16 })
       .setView([36.818, 10.195], 12);
     map.zoomControl.setPosition('bottomright');
+    map.createPane('tint');
+    map.getPane('tint').style.zIndex = 250;
+    map.getPane('tint').style.pointerEvents = 'none';
+    var tint = document.createElement('div');
+    tint.className = 'tint-layer';
+    map.getPane('tint').appendChild(tint);
     map.createPane('labels');
     map.getPane('labels').style.zIndex = 350;
     map.getPane('labels').style.pointerEvents = 'none';
@@ -80,19 +87,18 @@
     if (options && options.offline) {
       goOffline();
     } else {
-      // Esri World Dark Gray Canvas (no API key required), tinted towards the console palette in map.css.
+      // Esri World Dark Gray Canvas (no API key required), tinted towards the console palette (tint pane).
       var loaded = 0;
       tiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 16,
-        className: 'base-tiles',
         attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'
       }).addTo(map);
       L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 16,
-        pane: 'labels',
-        className: 'label-tiles'
+        pane: 'labels'
       }).addTo(map);
-      tiles.on('tileload', function () { loaded++; });
+      tiles.on('tileload', function () { loaded++; tileStats.loaded++; });
+      tiles.on('tileerror', function () { tileStats.errors++; });
       setTimeout(function () { if (loaded === 0) { goOffline(); } }, 6000);
     }
     Object.keys(layers).forEach(function (k) { layers[k].addTo(map); });
@@ -261,6 +267,7 @@
 
   window.ResqMap = {
     init: init, setIcons: setIcons, setCenters: setCenters, setIncidents: setIncidents, setTeams: setTeams,
-    setLayer: setLayer, focus: focus, fitAll: fitAll, resize: resize, isOffline: function () { return offline; }
+    setLayer: setLayer, focus: focus, fitAll: fitAll, resize: resize, isOffline: function () { return offline; },
+    tileStats: function () { return JSON.stringify(tileStats) + ' zoom=' + map.getZoom() + ' offline=' + offline; }
   };
 })();

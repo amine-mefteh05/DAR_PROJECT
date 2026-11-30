@@ -12,14 +12,19 @@ html, body, #map {
   background: #0b1220;
 }
 
-/* Esri dark-gray basemap re-tinted towards the RESQNET navy palette. */
-.base-tiles {
-  -webkit-filter: brightness(0.78) sepia(0.45) hue-rotate(185deg) saturate(1.9) contrast(1.08);
-  filter: brightness(0.78) sepia(0.45) hue-rotate(185deg) saturate(1.9) contrast(1.08);
-}
-
-.label-tiles {
-  opacity: 0.85;
+/*
+ * Navy tint of the Esri dark-gray basemap. A translucent layer is used instead of CSS filters:
+ * filtered layers are composited at 1x by the JavaFX WebView on high-DPI displays (only a quarter of
+ * the map would be painted).
+ */
+.tint-layer {
+  position: absolute;
+  left: -100000px;
+  top: -100000px;
+  width: 200000px;
+  height: 200000px;
+  background: rgba(10, 24, 60, 0.42);
+  pointer-events: none;
 }
 
 .zoomed-out .team-code {

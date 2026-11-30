@@ -5,6 +5,9 @@
   <title>RESQNET map</title>
   <link rel="stylesheet" href="leaflet/leaflet.css">
   <link rel="stylesheet" href="map.css">
+  <!-- JavaFX WebView composites 3D-transformed layers incorrectly on scaled (HiDPI) displays:
+       make Leaflet position tiles and markers with 2D transforms. Must be set before leaflet.js loads. -->
+  <script>window.L_DISABLE_3D = true;</script>
   <script src="leaflet/leaflet.js"></script>
 </head>
 <body>
