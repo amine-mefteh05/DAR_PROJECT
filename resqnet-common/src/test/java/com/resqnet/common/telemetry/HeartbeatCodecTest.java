@@ -14,7 +14,7 @@ class HeartbeatCodecTest {
     private final HeartbeatCodec codec = new HeartbeatCodec(SECRET);
 
     private static Heartbeat heartbeat() {
-        return new Heartbeat(HeartbeatCodec.PROTOCOL_VERSION, "AMB-01", 42, Instant.parse("2026-11-30T10:15:30Z"),
+        return new Heartbeat(HeartbeatCodec.PROTOCOL_VERSION, "AMB-01", 1_700_000_000_000L, 42, Instant.parse("2026-11-30T10:15:30Z"),
                 TeamStatus.EN_ROUTE, 36.8065, 10.1815, 54.5, 120.0, 87, 7L);
     }
 
@@ -54,7 +54,7 @@ class HeartbeatCodecTest {
 
     @Test
     void validlySignedButOutOfRangeContentIsRejected() {
-        Heartbeat absurd = new Heartbeat(1, "AMB-01", 1, Instant.now(), TeamStatus.AVAILABLE,
+        Heartbeat absurd = new Heartbeat(1, "AMB-01", 1L, 1, Instant.now(), TeamStatus.AVAILABLE,
                 123.0, 10.0, 10, 0, 50, null);
         byte[] datagram = codec.encode(absurd);
         assertThatThrownBy(() -> codec.decode(datagram, 0, datagram.length))
