@@ -6,7 +6,7 @@
 
   <groupId>com.resqnet</groupId>
   <artifactId>resqnet-parent</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
   <packaging>pom</packaging>
 
   <name>RESQNET :: Parent</name>
