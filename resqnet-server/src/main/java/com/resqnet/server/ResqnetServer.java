@@ -61,7 +61,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class ResqnetServer implements AutoCloseable {
 
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = com.resqnet.common.config.Version.current();
     private static final Logger log = LoggerFactory.getLogger(ResqnetServer.class);
 
     private final ServerConfig config;

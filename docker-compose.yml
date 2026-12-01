@@ -62,7 +62,7 @@ services:
       context: .
       dockerfile: deploy/java-services.Dockerfile
       target: server
-    image: resqnet/server:1.0.0
+    image: resqnet/server:1.1.0
     container_name: resqnet-server
     depends_on:
       postgres:
@@ -95,7 +95,7 @@ services:
       context: .
       dockerfile: deploy/java-services.Dockerfile
       target: field-sim
-    image: resqnet/field-sim:1.0.0
+    image: resqnet/field-sim:1.1.0
     container_name: resqnet-field-sim
     network_mode: "service:server"
     depends_on:

@@ -7,7 +7,7 @@
   <parent>
     <groupId>com.resqnet</groupId>
     <artifactId>resqnet-parent</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
   </parent>
 
   <artifactId>resqnet-common</artifactId>
@@ -35,6 +35,23 @@
   </dependencies>
 
   <build>
+    <resources>
+      <!-- Only version.properties is filtered: it receives ${project.version}. -->
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>true</filtering>
+        <includes>
+          <include>com/resqnet/common/version.properties</include>
+        </includes>
+      </resource>
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>false</filtering>
+        <excludes>
+          <exclude>com/resqnet/common/version.properties</exclude>
+        </excludes>
+      </resource>
+    </resources>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
