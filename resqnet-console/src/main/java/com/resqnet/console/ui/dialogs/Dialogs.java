@@ -5,48 +5,48 @@ import com.resqnet.console.ui.Ui;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
-import org.kordamp.ikonli.Ikon;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignA;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
 
-/** Consistent modal dialogs (shown through the shell's ModalPane). */
+/** Modal dialogs of the design system (shown through the shell's modal pane). */
 public final class Dialogs {
 
     private Dialogs() {
     }
 
-    /** Dialog card: title + subtitle header, body, and a footer of buttons aligned right. */
-    public static VBox card(String title, String subtitle, Node body, double width, Button... buttons) {
-        VBox header = Ui.col(4, Ui.label(title, "dialog-title"));
-        if (subtitle != null) {
-            Label sub = Ui.label(subtitle, "dialog-text");
-            header.getChildren().add(sub);
+    /** Dialog: header (title, optional description), body, and a footer of actions aligned right. */
+    public static VBox card(String title, String description, Node body, double width, Button... buttons) {
+        VBox header = Ui.col(4, Ui.wrapped(title, "dialog-title"));
+        if (description != null) {
+            header.getChildren().add(Ui.wrapped(description, "dialog-text"));
         }
-        HBox footer = Ui.row(10, Ui.spacer());
+        header.getStyleClass().add("dialog-header");
+        VBox content = new VBox(body);
+        content.getStyleClass().add("dialog-body");
+        HBox footer = Ui.row(8, Ui.spacer());
         footer.getChildren().addAll(buttons);
         footer.setAlignment(Pos.CENTER_RIGHT);
-        VBox card = new VBox(header, body, footer);
-        card.getStyleClass().add("dialog-card");
+        footer.getStyleClass().add("dialog-footer");
+        VBox card = new VBox(header, content, footer);
+        card.getStyleClass().add("dialog");
         card.setPrefWidth(width);
         card.setMaxWidth(width);
         card.setMaxHeight(Region.USE_PREF_SIZE);
         return card;
     }
 
-    /** Confirmation for important actions (dispatch, recall, resolve...). */
-    public static void confirm(AppContext ctx, String title, String text, String confirmLabel, boolean danger,
+    /**
+     * Confirmation of an important action. {@code destructive} actions (recall, decline, simulated failure)
+     * get a red confirmation button; the others the primary one.
+     */
+    public static void confirm(AppContext ctx, String title, String text, String confirmLabel, boolean destructive,
                                Runnable onConfirm) {
-        Ikon ikon = danger ? MaterialDesignA.ALERT_OUTLINE : MaterialDesignC.CHECK_CIRCLE_OUTLINE;
-        Button cancel = Ui.ghost("Cancel", null);
-        Button ok = Ui.button(confirmLabel, ikon, danger ? "btn-danger-ghost" : "btn-primary");
-        Label body = Ui.label(text, "dialog-text");
-        body.setWrapText(true);
-        VBox card = card(title, null, body, 460, cancel, ok);
+        Button cancel = Ui.secondary("Cancel", null);
+        Button ok = destructive ? Ui.dangerPrimary(confirmLabel, null) : Ui.primary(confirmLabel, null);
+        VBox card = card(title, null, Ui.wrapped(text, "dialog-text"), 460, cancel, ok);
         cancel.setOnAction(e -> ctx.shell().closeDialog());
+        cancel.setCancelButton(true);
         ok.setOnAction(e -> {
             ctx.shell().closeDialog();
             onConfirm.run();

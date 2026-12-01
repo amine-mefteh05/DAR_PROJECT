@@ -6,6 +6,7 @@ import com.resqnet.common.dto.IncidentDto;
 import com.resqnet.common.dto.IncidentPriorityDto;
 import com.resqnet.common.dto.TeamDto;
 import com.resqnet.common.messaging.JsonCodec;
+import com.resqnet.console.ui.Ui;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -89,7 +90,7 @@ public final class MapView extends StackPane {
             m.put("severity", i.severity().level());
             m.put("severityLabel", i.severity().label());
             m.put("status", i.status().name());
-            m.put("statusLabel", i.status().label());
+            m.put("statusLabel", Ui.incidentStatusText(i.status()));
             m.put("lat", i.location().latitude());
             m.put("lon", i.location().longitude());
             m.put("teams", String.join(", ", i.engagedTeams()));
@@ -108,9 +109,9 @@ public final class MapView extends StackPane {
             m.put("name", t.name());
             m.put("type", t.type().name());
             m.put("status", t.status().name());
-            m.put("statusLabel", t.status().label());
+            m.put("statusLabel", Ui.teamStatusText(t.status()));
             m.put("link", t.link().name());
-            m.put("linkLabel", t.link().label());
+            m.put("linkLabel", Ui.linkText(t.link()));
             m.put("center", t.centerCode());
             m.put("lat", t.position().latitude());
             m.put("lon", t.position().longitude());

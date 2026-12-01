@@ -348,8 +348,8 @@ public final class ConsoleState {
 
     private static String titleFor(SystemEventDto e) {
         return switch (e.type()) {
-            case "INCIDENT_REPORTED" -> e.level() == EventLevel.CRITICAL ? "Critical emergency" : "New emergency";
-            case "LINK_LOST" -> "Radio link lost";
+            case "INCIDENT_REPORTED" -> e.level() == EventLevel.CRITICAL ? "Critical incident reported" : "New incident reported";
+            case "LINK_LOST" -> "Signal lost";
             case "ASSIGNMENT_CANCELLED" -> "Team recalled";
             default -> e.type().startsWith("SERVICE_") ? "Service status changed"
                     : e.type().startsWith("LINK_CUT") ? "Simulation" : "Operational alert";

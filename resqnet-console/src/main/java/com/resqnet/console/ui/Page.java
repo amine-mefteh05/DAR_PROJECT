@@ -17,6 +17,11 @@ public abstract class Page {
 
     public abstract String title();
 
+    /** Label in the navigation rail (defaults to the title; shorter where the title would be truncated). */
+    public String navLabel() {
+        return title();
+    }
+
     public abstract String subtitle();
 
     public abstract Ikon icon();

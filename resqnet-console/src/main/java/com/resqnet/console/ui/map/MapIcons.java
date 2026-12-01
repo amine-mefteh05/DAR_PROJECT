@@ -36,7 +36,9 @@ public final class MapIcons {
             icons.dataUris.put("cat_" + category.name(), toDataUri(Icons.category(category)));
         }
         for (TeamType type : TeamType.values()) {
-            icons.dataUris.put("team_" + type.name(), toDataUri(Icons.teamType(type)));
+            icons.dataUris.put("team_" + type.name(), toDataUri(Icons.teamType(type), "#ffffff"));
+            // graphite glyph for outlined markers (teams returning to base)
+            icons.dataUris.put("team_" + type.name() + "_dark", toDataUri(Icons.teamType(type), "#2b2d31"));
         }
         icons.dataUris.put("center", toDataUri(MaterialDesignO.OFFICE_BUILDING));
         return icons;
@@ -47,7 +49,15 @@ public final class MapIcons {
     }
 
     private static String toDataUri(Ikon ikon) {
-        FontIcon icon = Ui.icon(ikon, 48, "#ffffff");
+        return toDataUri(ikon, "#ffffff");
+    }
+
+    private static String toDataUri(Ikon ikon, String color) {
+        FontIcon icon = Ui.icon(ikon, 48);
+        // Inline style wins over the theme (user-agent stylesheet), which would impose its own icon colour.
+        // Appended, not replaced: Ikonli keeps the icon font in the same inline style.
+        String style = icon.getStyle() == null ? "" : icon.getStyle().strip();
+        icon.setStyle(style + (style.isEmpty() || style.endsWith(";") ? "" : ";") + " -fx-icon-color: " + color + ";");
         // The icon font is applied through CSS: the node must belong to a scene before the snapshot.
         StackPane holder = new StackPane(icon);
         new Scene(holder, Color.TRANSPARENT);

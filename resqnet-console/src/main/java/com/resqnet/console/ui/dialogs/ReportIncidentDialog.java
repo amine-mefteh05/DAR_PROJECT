@@ -1,7 +1,9 @@
 package com.resqnet.console.ui.dialogs;
 
+import atlantafx.base.theme.Styles;
 import com.resqnet.common.dto.IncidentDto;
 import com.resqnet.common.dto.NewIncidentRequest;
+import com.resqnet.common.model.EventLevel;
 import com.resqnet.common.model.GeoPoint;
 import com.resqnet.common.model.IncidentCategory;
 import com.resqnet.common.model.Severity;
@@ -12,27 +14,28 @@ import com.resqnet.console.ui.Ui;
 import java.util.List;
 import java.util.Locale;
 import javafx.collections.FXCollections;
-import javafx.geometry.Insets;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Control;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignS;
+import org.kordamp.ikonli.materialdesign2.MaterialDesignP;
 
-/** Emergency report form. Every field is validated here and again by the server. */
+/** Incident report form. Every field is validated here, then again by the coordination server. */
 public final class ReportIncidentDialog {
 
-    /** Quick locations of Greater Tunis to fill the form fast during an emergency call. */
+    /** Quick locations of Greater Tunis, to fill the form fast during an emergency call. */
     private record Place(String name, double lat, double lon) {
         @Override
         public String toString() {
@@ -62,26 +65,24 @@ public final class ReportIncidentDialog {
         category.setValue(IncidentCategory.FIRE);
         category.setButtonCell(categoryCell());
         category.setCellFactory(l -> categoryCell());
-        category.setMaxWidth(Double.MAX_VALUE);
 
         ToggleGroup severityGroup = new ToggleGroup();
-        HBox severity = new HBox(8);
-        for (Severity s : Severity.values()) {
-            ToggleButton b = new ToggleButton(s.label());
-            b.setUserData(s);
-            b.setToggleGroup(severityGroup);
-            b.getStyleClass().add("filter-chip");
-            b.setGraphic(Ui.dot(s == Severity.CRITICAL ? "lost" : s == Severity.HIGH ? "degraded"
-                    : s == Severity.MODERATE ? "degraded" : "online"));
-            severity.getChildren().add(b);
-            if (s == Severity.HIGH) {
-                b.setSelected(true);
+        Ui.Segment[] options = new Ui.Segment[Severity.values().length];
+        Severity[] order = {Severity.CRITICAL, Severity.HIGH, Severity.MODERATE, Severity.LOW};
+        for (int k = 0; k < order.length; k++) {
+            Ui.Segment option = new Ui.Segment(order[k].label(), severityGroup, order[k]);
+            option.setGraphic(Ui.severitySquare(order[k]));
+            option.setContentDisplay(javafx.scene.control.ContentDisplay.LEFT);
+            options[k] = option;
+            if (order[k] == Severity.HIGH) {
+                option.setSelected(true);
             }
         }
+        Ui.keepSelection(severityGroup);
+        HBox severity = Ui.segmented(options);
 
         ComboBox<Place> place = new ComboBox<>(FXCollections.observableArrayList(PLACES));
-        place.setPromptText("Quick location...");
-        place.setMaxWidth(Double.MAX_VALUE);
+        place.setPromptText("Choose a known location...");
         TextField address = new TextField();
         address.setPromptText("Street, landmark");
         TextField lat = new TextField();
@@ -93,55 +94,58 @@ public final class ReportIncidentDialog {
                 address.setText(p.name());
                 lat.setText(String.format(Locale.ROOT, "%.4f", p.lat()));
                 lon.setText(String.format(Locale.ROOT, "%.4f", p.lon()));
+                invalid(lat, false);
+                invalid(lon, false);
             }
         });
         Spinner<Integer> victims = new Spinner<>(0, 10_000, 0);
         victims.setEditable(true);
-        victims.setMaxWidth(Double.MAX_VALUE);
         TextArea description = new TextArea();
         description.setPromptText("What does the caller report? Hazards, access, people involved...");
         description.setPrefRowCount(3);
         description.setWrapText(true);
-        Label error = Ui.label("", "form-error");
-        error.setWrapText(true);
+        Label error = Ui.wrapped("", "form-error");
 
         GridPane form = new GridPane();
         form.setHgap(14);
-        form.setVgap(6);
+        form.setVgap(12);
         ColumnConstraints half = new ColumnConstraints();
         half.setPercentWidth(50);
         half.setHgrow(Priority.ALWAYS);
         form.getColumnConstraints().addAll(half, half);
         int r = 0;
-        form.add(field("Title", title), 0, r, 2, 1);
-        form.add(field("Category", category), 0, ++r);
-        form.add(field("Estimated victims", victims), 1, r);
-        form.add(field("Severity", severity), 0, ++r, 2, 1);
-        form.add(field("Location", place), 0, ++r, 2, 1);
-        form.add(field("Address", address), 0, ++r, 2, 1);
-        form.add(field("Latitude", lat), 0, ++r);
-        form.add(field("Longitude", lon), 1, r);
-        form.add(field("Description", description), 0, ++r, 2, 1);
+        form.add(field("What happened", title, null), 0, r, 2, 1);
+        form.add(field("Category", category, null), 0, ++r);
+        form.add(field("Estimated casualties", victims, null), 1, r);
+        form.add(field("Severity", severity, "Critical: lives at immediate risk. High: urgent, people involved."), 0, ++r, 2, 1);
+        form.add(field("Location", place, null), 0, ++r, 2, 1);
+        form.add(field("Address", address, null), 0, ++r, 2, 1);
+        form.add(field("Latitude", lat, null), 0, ++r);
+        form.add(field("Longitude", lon, null), 1, r);
+        form.add(field("Caller report", description, null), 0, ++r, 2, 1);
         form.add(error, 0, ++r, 2, 1);
 
-        Button cancel = Ui.ghost("Cancel", null);
-        Button submit = Ui.button("Report emergency", MaterialDesignS.SEND, "btn-emergency");
-        VBox card = Dialogs.card("Report an emergency",
-                "Recorded for " + ctx.backend().session().center().name() + ", broadcast to every center",
-                form, 620, cancel, submit);
+        Button cancel = Ui.secondary("Cancel", null);
+        cancel.setCancelButton(true);
+        Button submit = Ui.primary("Report incident", MaterialDesignP.PLUS);
+        VBox card = Dialogs.card("Report an incident",
+                "Recorded for " + ctx.backend().session().center().name() + " and shared with every center.",
+                form, 640, cancel, submit);
         cancel.setOnAction(e -> ctx.shell().closeDialog());
         submit.setOnAction(e -> {
             error.setText("");
-            title.getStyleClass().remove("field-invalid");
+            invalid(title, false);
+            invalid(lat, false);
+            invalid(lon, false);
             NewIncidentRequest request;
             try {
                 String t = title.getText() == null ? "" : title.getText().strip();
                 if (t.length() < 3) {
-                    title.getStyleClass().add("field-invalid");
-                    throw new IllegalArgumentException("Give the emergency a short title (3 characters minimum).");
+                    invalid(title, true);
+                    throw new IllegalArgumentException("Describe what happened in a few words (3 characters minimum).");
                 }
-                double latitude = parse(lat.getText(), "latitude");
-                double longitude = parse(lon.getText(), "longitude");
+                double latitude = parse(lat, "latitude");
+                double longitude = parse(lon, "longitude");
                 Severity sev = (Severity) severityGroup.getSelectedToggle().getUserData();
                 request = new NewIncidentRequest(t, category.getValue(), sev, description.getText(),
                         address.getText(), new GeoPoint(latitude, longitude), victims.getValue());
@@ -150,13 +154,15 @@ public final class ReportIncidentDialog {
                 return;
             }
             submit.setDisable(true);
+            submit.setText("Reporting...");
             Async.run(() -> ctx.backend().incidents().report(ctx.backend().token(), request), (IncidentDto created) -> {
                 ctx.shell().closeDialog();
-                ctx.shell().toast(com.resqnet.common.model.EventLevel.INFO, "Emergency reported",
-                        created.code() + " recorded and broadcast. Asking the decision engine for resources...");
+                ctx.shell().toast(EventLevel.INFO, "Incident reported",
+                        created.code() + " is recorded and shared with every center. Choose the teams to send.");
                 ctx.shell().navigate("allocation", created.code());
             }, message -> {
                 submit.setDisable(false);
+                submit.setText("Report incident");
                 error.setText(message);
             });
         });
@@ -164,18 +170,25 @@ public final class ReportIncidentDialog {
         title.requestFocus();
     }
 
-    private static double parse(String text, String name) {
+    private static void invalid(Control control, boolean invalid) {
+        control.pseudoClassStateChanged(Styles.STATE_DANGER, invalid);
+    }
+
+    private static double parse(TextField field, String name) {
         try {
-            return Double.parseDouble(text.strip().replace(',', '.'));
+            return Double.parseDouble(field.getText().strip().replace(',', '.'));
         } catch (RuntimeException e) {
-            throw new IllegalArgumentException("Enter a valid " + name + " (or pick a quick location).");
+            invalid(field, true);
+            throw new IllegalArgumentException("Enter a valid " + name + ", or choose a known location.");
         }
     }
 
-    private static VBox field(String label, javafx.scene.Node input) {
+    private static VBox field(String label, Node input, String hint) {
         VBox box = new VBox(5, Ui.label(label, "form-label"), input);
-        box.setPadding(new Insets(4, 0, 4, 0));
-        if (input instanceof javafx.scene.layout.Region region) {
+        if (hint != null) {
+            box.getChildren().add(Ui.wrapped(hint, "form-hint"));
+        }
+        if (input instanceof Region region && !(input instanceof HBox)) {
             region.setMaxWidth(Double.MAX_VALUE);
         }
         return box;

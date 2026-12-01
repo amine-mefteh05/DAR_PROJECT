@@ -3,50 +3,71 @@ package com.resqnet.console.ui.pages;
 import com.resqnet.common.dto.DashboardSnapshot;
 import com.resqnet.common.dto.IncidentDto;
 import com.resqnet.common.dto.IncidentPriorityDto;
-import com.resqnet.common.dto.ServiceHealth;
 import com.resqnet.common.dto.SystemEventDto;
-import com.resqnet.common.dto.SystemStatus;
-import com.resqnet.common.model.IncidentCategory;
+import com.resqnet.common.dto.TeamDto;
+import com.resqnet.common.model.IncidentStatus;
+import com.resqnet.common.model.LinkStatus;
 import com.resqnet.common.model.Severity;
+import com.resqnet.common.model.TeamStatus;
+import com.resqnet.common.model.TeamType;
 import com.resqnet.console.service.ConsoleState;
 import com.resqnet.console.ui.AppContext;
 import com.resqnet.console.ui.Icons;
 import com.resqnet.console.ui.Page;
 import com.resqnet.console.ui.Ui;
+import com.resqnet.console.ui.Ui.Tone;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.collections.ListChangeListener;
 import javafx.collections.MapChangeListener;
+import javafx.geometry.HPos;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 import org.kordamp.ikonli.Ikon;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignA;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignB;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignF;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignR;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignT;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignV;
 
-/** Overview dashboard: operational KPIs, triage queue, live activity and service status. */
+/**
+ * Overview: what is happening, where, which resources are free and what needs an action now. Figures come
+ * from the live console state (kept current by JMS events); only the average response time is computed by
+ * the server.
+ */
 public final class DashboardPage extends Page {
 
-    private final HBox kpis = new HBox(14);
-    private final VBox queue = new VBox(2);
-    private final VBox activity = new VBox(0);
-    private final VBox categories = new VBox(10);
-    private final VBox severity = new VBox(12);
-    private final VBox timeline = new VBox(8);
-    private final VBox services = new VBox(10);
+    /** Journal sources shown to operators; technical sources stay on the monitoring page. */
+    private static final Set<String> OPERATIONAL_SOURCES = Set.of("OPERATOR", "FIELD", "UDP", "SIMULATION");
+    private static final String[] LAYERS = {"incidents", "teams", "routes", "centers"};
+
+    /** Below this page width the figures wrap on two rows and the columns stack. */
+    private static final double NARROW = 1100;
+
+    private final GridPane strip = new GridPane();
+    private final VBox attention = new VBox();
+    private final VBox activity = new VBox();
+    private final GridPane resources = new GridPane();
+    private final StackPane mapHost = new StackPane();
+    private final StackPane columnsHost = new StackPane();
+    private VBox attentionPanel;
+    private VBox activityPanel;
+    private VBox mapPanel;
+    private VBox resourcesPanel;
+    private VBox[] cells = new VBox[0];
+    private boolean narrow;
 
     public DashboardPage(AppContext ctx) {
         super(ctx);
@@ -64,7 +85,7 @@ public final class DashboardPage extends Page {
 
     @Override
     public String subtitle() {
-        return "Operational picture of Greater Tunis, updated live over JMS";
+        return "Current situation across the three coordination centers";
     }
 
     @Override
@@ -75,45 +96,55 @@ public final class DashboardPage extends Page {
     @Override
     protected Node build() {
         ConsoleState state = ctx.state();
+        strip.getStyleClass().add("strip");
 
-        VBox queueCard = Ui.card("Priority queue", "Triage computed by the Python decision engine (CORBA)",
-                Ui.badge("CORBA", "violet"), queue);
-        VBox activityCard = Ui.card("Live activity", "Operational journal, pushed by JMS", Ui.badge("JMS", "info"),
-                activity);
-        HBox.setHgrow(queueCard, Priority.ALWAYS);
-        activityCard.setPrefWidth(400);
-        activityCard.setMinWidth(340);
-        HBox middle = new HBox(16, queueCard, activityCard);
+        attentionPanel = Ui.panel("Incidents requiring attention", "Open incidents of every center, highest priority first",
+                Ui.link("All incidents", () -> ctx.shell().navigate("incidents")), attention);
+        activityPanel = Ui.panel("Recent activity", "Operations and field reports of the three centers", null, activity);
 
-        VBox categoryCard = Ui.card("Active incidents by category", null, null, categories);
-        VBox severityCard = Ui.card("Severity mix", "Active incidents", null, severity);
-        VBox timelineCard = Ui.card("Reports, last 24 hours", "Incidents reported per hour", null, timeline);
-        VBox servicesCard = Ui.card("Distributed services", "Probed every 5 s by the server", null, services);
-        for (VBox card : List.of(categoryCard, severityCard, timelineCard, servicesCard)) {
-            HBox.setHgrow(card, Priority.ALWAYS);
-            card.setMinWidth(230);
-            card.setPrefWidth(300);
-        }
-        HBox bottom = new HBox(16, categoryCard, severityCard, timelineCard, servicesCard);
+        mapHost.getStyleClass().add("map-host");
+        mapHost.setMinHeight(280);
+        mapHost.setPrefHeight(330);
+        mapPanel = Ui.panel("Situation map", null, Ui.link("Open the map", () -> ctx.shell().navigate("map")), mapHost);
+        configureResources();
+        resourcesPanel = Ui.panel("Rescue resources", "Teams of the three centers, by type", null,
+                Ui.body(10, resources, Ui.wrapped("Available includes teams returning to base: they can be redirected.",
+                        "form-hint")));
 
-        VBox page = new VBox(18, kpis, middle, bottom);
+        VBox page = new VBox(20, strip, columnsHost);
         page.getStyleClass().add("page");
-
-        state.dashboard.addListener((o, a, b) -> {
-            renderKpis();
-            renderCharts();
+        page.widthProperty().addListener((o, a, width) -> {
+            boolean now = width.doubleValue() < NARROW;
+            if (now != narrow) {
+                narrow = now;
+                layoutStrip();
+                layoutColumns();
+            }
         });
-        state.priorities.addListener((MapChangeListener<String, IncidentPriorityDto>) c -> renderQueue());
-        state.incidents.addListener((ListChangeListener<IncidentDto>) c -> renderQueue());
-        state.journal.addListener((ListChangeListener<SystemEventDto>) c -> renderActivity());
-        state.system.addListener((o, a, b) -> renderServices());
-        state.teams.addListener((ListChangeListener<com.resqnet.common.dto.TeamDto>) c -> renderKpis());
+        layoutColumns();
 
-        renderKpis();
-        renderQueue();
+        state.incidents.addListener((ListChangeListener<IncidentDto>) c -> {
+            renderStrip();
+            renderAttention();
+        });
+        state.priorities.addListener((MapChangeListener<String, IncidentPriorityDto>) c -> renderAttention());
+        state.teams.addListener((ListChangeListener<TeamDto>) c -> {
+            renderStrip();
+            renderResources();
+        });
+        state.journal.addListener((ListChangeListener<SystemEventDto>) c -> renderActivity());
+        state.dashboard.addListener((o, a, b) -> renderStrip());
+        Timeline ages = new Timeline(new KeyFrame(Duration.seconds(30), e -> {
+            renderStrip();
+            renderAttention();
+        }));
+        ages.setCycleCount(Timeline.INDEFINITE);
+        ages.play();
+
+        renderStrip();
+        renderAttention();
         renderActivity();
-        renderCharts();
-        renderServices();
+        renderResources();
 
         ScrollPane scroll = new ScrollPane(page);
         scroll.setFitToWidth(true);
@@ -123,219 +154,304 @@ public final class DashboardPage extends Page {
 
     @Override
     public void onShow(Object argument) {
+        for (String layer : LAYERS) {
+            ctx.map().setLayerVisible(layer, true);
+        }
+        ctx.map().attach(mapHost, this::onMapSelect, true);
         ctx.state().refreshDashboard();
     }
 
-    // ------------------------------------------------------------------ KPIs
-
-    private void renderKpis() {
-        DashboardSnapshot d = ctx.state().dashboard.get();
-        kpis.getChildren().setAll(
-                kpi(MaterialDesignA.ALERT_OUTLINE, "high", "Active emergencies",
-                        d == null ? "-" : String.valueOf(d.incidentsActive()), null,
-                        d == null ? "" : d.incidentsResolvedToday() + " resolved today · " + d.incidentsTotal() + " on record"),
-                kpi(MaterialDesignA.ALERT_OCTAGON_OUTLINE, "critical", "Critical incidents",
-                        d == null ? "-" : String.valueOf(d.incidentsCritical()), null, "Severity 4, still active"),
-                kpi(MaterialDesignC.CHECK_DECAGRAM_OUTLINE, "success", "Available teams",
-                        d == null ? "-" : String.valueOf(d.teamsAvailable()), d == null ? null : "/ " + d.teamsTotal(),
-                        d == null ? "" : d.teamsOutOfService() + " out of service"),
-                kpi(MaterialDesignF.FIRE_TRUCK, "info", "Teams engaged",
-                        d == null ? "-" : String.valueOf(d.teamsEngaged()), null, "En route or on scene"),
-                kpi(MaterialDesignR.RADIO_TOWER, "violet", "Field units online",
-                        d == null ? "-" : String.valueOf(d.unitsOnline()), d == null ? null : "/ " + d.teamsTotal(),
-                        d == null ? "" : d.unitsLost() == 0 ? "All radio links healthy (UDP)" : d.unitsLost() + " radio link(s) lost"),
-                kpi(MaterialDesignT.TIMER_OUTLINE, "warning", "Avg. response",
-                        d == null || d.avgResponseMinutes() == null ? "-" : Ui.number(d.avgResponseMinutes(), 1), "min",
-                        "Dispatch to arrival, 24 h"));
-    }
-
-    private static VBox kpi(Ikon ikon, String tone, String label, String value, String unit, String hint) {
-        Label v = Ui.label(value, "kpi-value");
-        HBox values = Ui.row(6, v);
-        values.setAlignment(Pos.BASELINE_LEFT);
-        if (unit != null) {
-            values.getChildren().add(Ui.label(unit, "kpi-unit"));
+    private void onMapSelect(String kind, String code) {
+        switch (kind) {
+            case "incident" -> ctx.shell().navigate("incidents", code);
+            case "team" -> ctx.shell().navigate("teams", code);
+            case "center" -> ctx.shell().navigate("centers");
+            default -> {
+            }
         }
-        VBox box = new VBox(10, Ui.row(10, Ui.toneIcon(ikon, tone, 19, "kpi-icon"), Ui.label(label, "kpi-label")),
-                values, Ui.label(hint, "kpi-hint"));
-        box.getStyleClass().add("kpi");
-        HBox.setHgrow(box, Priority.ALWAYS);
-        box.setMaxWidth(Double.MAX_VALUE);
-        return box;
     }
 
-    // ------------------------------------------------------------------ triage queue
+    // ------------------------------------------------------------------ situation strip
 
-    private void renderQueue() {
+    private void renderStrip() {
         ConsoleState state = ctx.state();
-        List<IncidentDto> active = state.incidents.stream().filter(IncidentDto::isActive)
-                .sorted(Comparator.comparing((IncidentDto i) -> {
-                    IncidentPriorityDto p = state.priorities.get(i.code());
-                    return p == null ? 999 : p.rank();
-                }).thenComparing(i -> -i.severity().level()))
+        List<IncidentDto> open = state.incidents.stream().filter(IncidentDto::isActive).toList();
+        long critical = open.stream().filter(i -> i.severity() == Severity.CRITICAL).count();
+        List<IncidentDto> awaiting = open.stream().filter(i -> i.status() == IncidentStatus.REPORTED).toList();
+        Instant oldest = awaiting.stream().map(IncidentDto::reportedAt).min(Comparator.naturalOrder()).orElse(null);
+        long total = state.teams.size();
+        long available = state.teams.stream().filter(t -> bucket(t).equals("available")).count();
+        long outOfService = state.teams.stream().filter(t -> t.status() == TeamStatus.OUT_OF_SERVICE).count();
+        long enRoute = state.teams.stream().filter(t -> t.status() == TeamStatus.EN_ROUTE).count();
+        long onScene = state.teams.stream().filter(t -> t.status() == TeamStatus.ON_SCENE).count();
+        long online = state.teams.stream().filter(t -> t.link() == LinkStatus.ONLINE).count();
+        long lost = state.teams.stream().filter(t -> t.link() == LinkStatus.LOST).count();
+        DashboardSnapshot d = state.dashboard.get();
+
+        VBox dispatch = Ui.figure("Awaiting dispatch", String.valueOf(awaiting.size()), null,
+                awaiting.isEmpty() ? "Every open incident has a team" : "Longest wait " + Ui.elapsed(oldest),
+                awaiting.isEmpty() ? Tone.OK : Tone.ATTENTION);
+        dispatch.getStyleClass().add("clickable");
+        dispatch.setOnMouseClicked(e -> ctx.shell().navigate("allocation"));
+        Ui.tip(dispatch, "Open resource allocation");
+
+        cells = new VBox[] {
+                Ui.figure("Open incidents", String.valueOf(open.size()), null,
+                        critical == 0 ? "None critical" : critical + " critical", critical > 0 ? Tone.CRITICAL : null),
+                dispatch,
+                Ui.figure("Teams available", String.valueOf(available), "of " + total,
+                        outOfService == 0 ? "All teams in service" : outOfService + " out of service", null),
+                Ui.figure("Teams committed", String.valueOf(enRoute + onScene), null,
+                        enRoute + " en route · " + onScene + " on scene", null),
+                Ui.figure("Field units online", String.valueOf(online), "of " + total,
+                        lost == 0 ? "All radio links working" : lost + " unit" + (lost > 1 ? "s" : "") + " unreachable",
+                        lost > 0 ? Tone.CRITICAL : null),
+                Ui.figure("Average response", d == null || d.avgResponseMinutes() == null ? "–"
+                        : Ui.number(d.avgResponseMinutes(), 1), "min", "Dispatch to arrival, last 24 h", null)};
+        layoutStrip();
+    }
+
+    /** One row of figures, or two rows of three on narrow windows (nothing is truncated or dropped). */
+    private void layoutStrip() {
+        strip.getChildren().clear();
+        strip.getColumnConstraints().clear();
+        int columns = narrow ? 3 : Math.max(1, cells.length);
+        for (int c = 0; c < columns; c++) {
+            ColumnConstraints constraints = new ColumnConstraints();
+            constraints.setPercentWidth(100.0 / columns);
+            strip.getColumnConstraints().add(constraints);
+        }
+        for (int k = 0; k < cells.length; k++) {
+            VBox cell = cells[k];
+            cell.getStyleClass().removeAll("last", "upper", "last-in-row");
+            int column = k % columns;
+            int row = k / columns;
+            if (column == columns - 1 || k == cells.length - 1) {
+                cell.getStyleClass().add("last-in-row");
+            }
+            if (row == 0 && cells.length > columns) {
+                cell.getStyleClass().add("upper");
+            }
+            strip.add(cell, column, row);
+        }
+    }
+
+    /**
+     * Wide: incidents and activity on the left, map and resources on the right. Narrow: one column in order of
+     * operational importance (incidents, then map and resources side by side, then activity).
+     */
+    private void layoutColumns() {
+        if (narrow) {
+            resourcesPanel.setMinWidth(340);
+            resourcesPanel.setPrefWidth(380);
+            resourcesPanel.setMaxWidth(420);
+            HBox.setHgrow(mapPanel, Priority.ALWAYS);
+            HBox geography = new HBox(20, mapPanel, resourcesPanel);
+            columnsHost.getChildren().setAll(new VBox(20, attentionPanel, geography, activityPanel));
+        } else {
+            resourcesPanel.setMinWidth(Region.USE_COMPUTED_SIZE);
+            resourcesPanel.setPrefWidth(Region.USE_COMPUTED_SIZE);
+            resourcesPanel.setMaxWidth(Double.MAX_VALUE);
+            VBox left = new VBox(20, attentionPanel, activityPanel);
+            HBox.setHgrow(left, Priority.ALWAYS);
+            VBox right = new VBox(20, mapPanel, resourcesPanel);
+            right.setMinWidth(360);
+            right.setMaxWidth(600);
+            right.prefWidthProperty().bind(columnsHost.widthProperty().multiply(0.36));
+            columnsHost.getChildren().setAll(new HBox(20, left, right));
+        }
+    }
+
+    // ------------------------------------------------------------------ incidents requiring attention
+
+    private void renderAttention() {
+        ConsoleState state = ctx.state();
+        List<IncidentDto> open = state.incidents.stream().filter(IncidentDto::isActive)
+                .sorted(Comparator.comparingInt((IncidentDto i) -> rank(i.code()))
+                        .thenComparing(i -> -i.severity().level())
+                        .thenComparing(IncidentDto::reportedAt))
                 .limit(7).toList();
-        queue.getChildren().clear();
-        if (active.isEmpty()) {
-            queue.getChildren().add(Ui.emptyState(MaterialDesignC.CHECK_CIRCLE_OUTLINE, "No active emergency",
-                    "New reports appear here, ranked by the decision engine."));
+        attention.getChildren().clear();
+        if (open.isEmpty()) {
+            attention.getChildren().add(Ui.empty(MaterialDesignC.CHECK_CIRCLE_OUTLINE, "No open incident",
+                    "New reports appear here, highest priority first."));
             return;
         }
-        for (IncidentDto incident : active) {
-            IncidentPriorityDto p = state.priorities.get(incident.code());
-            Label rank = Ui.label(p == null ? "-" : "#" + p.rank(), "rank-badge");
-            if (p != null && p.rank() == 1) {
-                rank.getStyleClass().add("first");
-            }
-            Region severityBar = new Region();
-            severityBar.setMinSize(4, 34);
-            severityBar.setMaxSize(4, 34);
-            severityBar.setStyle("-fx-background-color: " + Ui.severityColor(incident.severity()) + "; -fx-background-radius: 2;");
-            VBox text = Ui.col(3,
-                    Ui.row(8, Ui.fixed(Ui.label(incident.code(), "code-text")), Ui.severityBadge(incident.severity()),
-                            Ui.incidentStatusBadge(incident.status())),
-                    Ui.label(incident.title() + "  ·  " + (incident.address() == null ? "" : incident.address()),
-                            "text-secondary", "text-small"));
-            Node teams = incident.engagedTeams().isEmpty() ? Ui.badge("No team engaged", "critical")
-                    : Ui.label(String.join(", ", incident.engagedTeams()), "text-secondary", "text-small", "mono");
-            VBox meta = Ui.col(4, teams, Ui.label("Waiting " + Ui.elapsed(incident.reportedAt()) + " · "
-                    + incident.centerCode(), "text-muted", "text-small"));
-            meta.setMinWidth(170);
-            VBox score = Ui.col(4, Ui.label(p == null ? "pending" : Ui.number(p.score(), 0) + " / 100", "text-small", "text-secondary"),
-                    Ui.bar(p == null ? 0 : p.score() / 100.0, p != null && p.score() > 70 ? "critical" : "accent"));
-            score.setPrefWidth(110);
-            score.setMinWidth(110);
-            Button allocate = Ui.button("Allocate", MaterialDesignA.ARROW_RIGHT, "btn-ghost");
-            allocate.getStyleClass().add("btn-small");
-            allocate.setOnAction(e -> ctx.shell().navigate("allocation", incident.code()));
-            HBox row = Ui.row(12, rank, severityBar, Ui.toneIcon(Icons.category(incident.category()),
-                    Ui.severityTone(incident.severity()).equals("moderate") ? "warning" : Ui.severityTone(incident.severity()),
-                    17, "feed-icon"), Ui.grow(text), meta, score, allocate);
-            row.getStyleClass().add("list-row");
-            if (p != null) {
-                Ui.tip(row, p.rationale());
-            }
-            row.setOnMouseClicked(e -> {
-                if (e.getClickCount() == 2) {
-                    ctx.shell().navigate("incidents", incident.code());
-                }
-            });
-            queue.getChildren().add(row);
+        HBox header = new HBox(12, Ui.width(Ui.overline("#"), 22), Ui.grow(Ui.overline("Incident")),
+                Ui.width(Ui.overline("Status"), 150), Ui.width(Ui.overline("Elapsed"), 72), Ui.width(new Region(), 76));
+        header.getStyleClass().add("list-header");
+        attention.getChildren().add(header);
+        for (int k = 0; k < open.size(); k++) {
+            attention.getChildren().add(attentionRow(open.get(k), k == open.size() - 1));
         }
     }
 
-    // ------------------------------------------------------------------ activity feed
+    private Node attentionRow(IncidentDto i, boolean last) {
+        IncidentPriorityDto p = ctx.state().priorities.get(i.code());
+        boolean mine = i.centerCode().equals(ctx.backend().centerCode());
+        Label rank = Ui.width(Ui.label(p == null ? "–" : String.valueOf(p.rank()), "code-text"), 22);
+
+        Label title = Ui.label(i.title(), "text-strong");
+        title.setMinWidth(0);
+        Label where = Ui.label(Ui.place(i) + " · " + i.centerCode(), "text-muted", "text-small");
+        where.setMinWidth(0);
+        VBox main = Ui.col(3, title, Ui.row(8, Ui.code(i.code(), "text-xsmall"), where));
+        HBox.setHgrow(main, Priority.ALWAYS);
+        main.setMinWidth(0);
+
+        Label teams = i.engagedTeams().isEmpty()
+                ? Ui.label("No team assigned", "text-attention", "text-small")
+                : Ui.label(String.join(", ", i.engagedTeams()), "code-text", "text-xsmall");
+        VBox status = Ui.width(Ui.col(4, Ui.incidentStatus(i.status()), teams), 150);
+        VBox elapsed = Ui.width(Ui.col(1, Ui.label(Ui.elapsed(i.reportedAt()), "mono", "text-small"),
+                Ui.label("since report", "text-muted", "text-xsmall")), 72);
+
+        Button action;
+        if (i.status() == IncidentStatus.REPORTED && mine) {
+            action = Ui.small(Ui.primary("Allocate", null));
+            action.setOnAction(e -> ctx.shell().navigate("allocation", i.code()));
+        } else {
+            action = Ui.small(Ui.secondary("View", null));
+            action.setOnAction(e -> ctx.shell().navigate("incidents", i.code()));
+        }
+        Ui.stopClicks(action);
+        HBox actionBox = Ui.width(new HBox(action), 76);
+        actionBox.setAlignment(Pos.CENTER_RIGHT);
+
+        HBox content = new HBox(12, rank, main, status, elapsed, actionBox);
+        content.getStyleClass().add("row-content");
+        HBox row = new HBox(Ui.severityBar(i.severity()), Ui.grow(content));
+        row.getStyleClass().addAll("list-row", "flush", "clickable");
+        if (last) {
+            row.getStyleClass().add("last");
+        }
+        row.setOnMouseClicked(e -> ctx.shell().navigate("incidents", i.code()));
+        Ui.tip(row, i.severity().label() + " severity" + (p == null ? "" : ". Priority " + p.rank() + ": " + p.rationale()));
+        return row;
+    }
+
+    // ------------------------------------------------------------------ recent activity
 
     private void renderActivity() {
         activity.getChildren().clear();
-        List<SystemEventDto> entries = ctx.state().journal.stream().limit(9).toList();
+        List<SystemEventDto> journal = ctx.state().journal;
+        // A unit's first contact after a server start is not news; a restored link is, when it had been lost.
+        List<SystemEventDto> entries = journal.stream()
+                .filter(e -> OPERATIONAL_SOURCES.contains(e.source()) && !e.type().startsWith("SERVICE_"))
+                .filter(e -> !"LINK_RESTORED".equals(e.type()) || journal.stream().anyMatch(lost ->
+                        "LINK_LOST".equals(lost.type()) && lost.id() < e.id() && java.util.Objects.equals(lost.refCode(),
+                                e.refCode())))
+                .limit(8).toList();
         if (entries.isEmpty()) {
-            activity.getChildren().add(Ui.emptyState(MaterialDesignB.BELL_SLEEP_OUTLINE, "Quiet for now",
-                    "Every operational event will be listed here as it happens."));
+            activity.getChildren().add(Ui.empty(null, "No recent activity",
+                    "Reports, dispatches and field updates of every center appear here as they happen."));
             return;
         }
-        for (SystemEventDto e : entries) {
-            Label text = Ui.label(e.message(), "feed-text");
-            text.setMaxWidth(290);
-            HBox item = Ui.row(10, Ui.toneIcon(Icons.level(e.level()), Ui.levelTone(e.level()), 15, "feed-icon"),
-                    Ui.grow(Ui.col(3, text, Ui.label(Ui.time(e.at()) + "  ·  " + e.source(), "feed-meta"))));
-            item.setAlignment(Pos.TOP_LEFT);
-            item.getStyleClass().add("feed-item");
-            activity.getChildren().add(item);
-        }
-    }
-
-    // ------------------------------------------------------------------ charts
-
-    private void renderCharts() {
-        DashboardSnapshot d = ctx.state().dashboard.get();
-        categories.getChildren().clear();
-        severity.getChildren().clear();
-        timeline.getChildren().clear();
-        if (d == null) {
-            return;
-        }
-        Map<IncidentCategory, Integer> byCategory = d.activeByCategory();
-        int max = byCategory.values().stream().mapToInt(Integer::intValue).max().orElse(1);
-        if (byCategory.isEmpty()) {
-            categories.getChildren().add(Ui.label("No active incident", "text-muted"));
-        }
-        byCategory.entrySet().stream().sorted(Map.Entry.<IncidentCategory, Integer>comparingByValue().reversed())
-                .forEach(entry -> {
-                    HBox head = Ui.row(8, Ui.icon(Icons.category(entry.getKey()), 15, "#98a6bf"),
-                            Ui.label(entry.getKey().label(), "text-secondary", "text-small"), Ui.spacer(),
-                            Ui.label(String.valueOf(entry.getValue()), "text-strong", "text-primary"));
-                    categories.getChildren().add(Ui.col(5, head, Ui.bar(entry.getValue() / (double) max, "accent")));
-                });
-
-        int total = d.activeBySeverity().values().stream().mapToInt(Integer::intValue).sum();
-        HBox stacked = new HBox(3);
-        stacked.setMinHeight(12);
-        stacked.setPrefHeight(12);
-        VBox legend = new VBox(8);
-        for (Severity s : new Severity[] {Severity.CRITICAL, Severity.HIGH, Severity.MODERATE, Severity.LOW}) {
-            int count = d.activeBySeverity().getOrDefault(s, 0);
-            if (count > 0) {
-                Region segment = new Region();
-                segment.setStyle("-fx-background-color: " + Ui.severityColor(s) + "; -fx-background-radius: 4;");
-                segment.setMinHeight(12);
-                segment.prefWidthProperty().bind(stacked.widthProperty().multiply(count / (double) Math.max(1, total)));
-                stacked.getChildren().add(segment);
+        for (int k = 0; k < entries.size(); k++) {
+            SystemEventDto e = entries.get(k);
+            Region bar = new Region();
+            bar.getStyleClass().addAll("level-bar", Ui.tone(e.level()).css());
+            bar.setMaxHeight(Double.MAX_VALUE);
+            Label message = Ui.wrapped(e.message(), "text-small");
+            Label meta = Ui.label(sourceName(e.source()) + (e.centerCode() == null ? "" : " · " + e.centerCode()),
+                    "text-muted", "text-xsmall");
+            HBox content = new HBox(12, Ui.width(Ui.label(Ui.time(e.at()), "code-text", "text-xsmall"), 38),
+                    Ui.grow(Ui.col(2, message, meta)));
+            content.setAlignment(Pos.TOP_LEFT);
+            content.getStyleClass().add("row-content");
+            HBox row = new HBox(bar, Ui.grow(content));
+            row.getStyleClass().addAll("list-row", "flush");
+            if (k == entries.size() - 1) {
+                row.getStyleClass().add("last");
             }
-            Region swatch = new Region();
-            swatch.getStyleClass().add("legend-swatch");
-            swatch.setStyle("-fx-background-color: " + Ui.severityColor(s) + ";");
-            legend.getChildren().add(Ui.row(8, swatch, Ui.label(s.label(), "text-secondary", "text-small"), Ui.spacer(),
-                    Ui.label(String.valueOf(count), "text-strong", "text-primary")));
+            activity.getChildren().add(row);
         }
-        severity.getChildren().addAll(Ui.row(6, Ui.label(String.valueOf(total), "kpi-value"),
-                Ui.label("active", "kpi-unit")), stacked, legend);
-
-        List<Integer> hours = d.reportedLast24h();
-        int peak = Math.max(1, hours.stream().mapToInt(Integer::intValue).max().orElse(1));
-        HBox columns = new HBox(3);
-        columns.setAlignment(Pos.BOTTOM_LEFT);
-        columns.setMinHeight(120);
-        columns.setPrefHeight(120);
-        for (int i = 0; i < hours.size(); i++) {
-            int value = hours.get(i);
-            Region column = new Region();
-            column.getStyleClass().add(value == 0 ? "column-empty" : "column");
-            column.setMinWidth(4);
-            column.setMaxHeight(Region.USE_PREF_SIZE);
-            column.setPrefHeight(value == 0 ? 3 : 8 + 104.0 * value / peak);
-            HBox.setHgrow(column, Priority.ALWAYS);
-            column.setMaxWidth(Double.MAX_VALUE);
-            Ui.tip(column, value + " report(s), " + (hours.size() - i - 1) + " h ago");
-            columns.getChildren().add(column);
-        }
-        HBox axis = Ui.row(0, Ui.label("-24 h", "feed-meta"), Ui.spacer(), Ui.label("-12 h", "feed-meta"), Ui.spacer(),
-                Ui.label("now", "feed-meta"));
-        int sum = hours.stream().mapToInt(Integer::intValue).sum();
-        timeline.getChildren().addAll(Ui.row(6, Ui.label(String.valueOf(sum), "kpi-value"), Ui.label("reports", "kpi-unit")),
-                columns, axis);
     }
 
-    private void renderServices() {
-        services.getChildren().clear();
-        SystemStatus status = ctx.state().system.get();
-        if (status == null) {
-            services.getChildren().add(Ui.label("Waiting for the first health report...", "text-muted"));
-            return;
+    private static String sourceName(String source) {
+        return switch (source) {
+            case "OPERATOR" -> "Operator";
+            case "FIELD" -> "Field unit";
+            case "UDP" -> "Unit tracking";
+            case "SIMULATION" -> "Simulation";
+            default -> source;
+        };
+    }
+
+    // ------------------------------------------------------------------ resources by team type
+
+    private void configureResources() {
+        ColumnConstraints type = new ColumnConstraints();
+        type.setHgrow(Priority.ALWAYS);
+        resources.getColumnConstraints().add(type);
+        for (int k = 0; k < 3; k++) {
+            ColumnConstraints number = new ColumnConstraints(80);
+            number.setHalignment(HPos.RIGHT);
+            resources.getColumnConstraints().add(number);
         }
-        for (ServiceHealth s : status.services()) {
-            String latency = s.latencyMillis() == null ? s.state().name() : Ui.number(s.latencyMillis(), 1) + " ms";
-            HBox row = Ui.row(10, Ui.dot(Ui.healthVariant(s.state())),
-                    Ui.grow(Ui.col(1, Ui.label(s.name(), "text-primary", "text-small", "text-strong"),
-                            Ui.label(s.technology(), "feed-meta"))),
-                    Ui.label(latency, "text-secondary", "text-small", "mono"));
-            Ui.tip(row, s.detail());
-            services.getChildren().add(row);
+        resources.setVgap(9);
+    }
+
+    private void renderResources() {
+        resources.getChildren().clear();
+        resources.addRow(0, Ui.overline("Team type"), Ui.overline("Available"), Ui.overline("Committed"),
+                Ui.overline("Unavailable"));
+        int row = 1;
+        int[] totals = new int[3];
+        for (TeamType type : TeamType.values()) {
+            List<TeamDto> teams = ctx.state().teams.stream().filter(t -> t.type() == type).toList();
+            if (teams.isEmpty()) {
+                continue;
+            }
+            int[] counts = counts(teams);
+            for (int k = 0; k < 3; k++) {
+                totals[k] += counts[k];
+            }
+            resources.addRow(row++, Ui.row(8, Ui.icon(Icons.teamType(type), 15, "icon-muted"), Ui.label(type.label())),
+                    number(counts[0], counts[0] == 0), number(counts[1], false), number(counts[2], false));
         }
-        StackPane more = new StackPane(Ui.label("Open system monitoring", "text-small"));
-        more.setStyle("-fx-cursor: hand;");
-        more.setAlignment(Pos.CENTER_LEFT);
-        more.setOnMouseClicked(e -> ctx.shell().navigate("monitoring"));
-        ((Label) more.getChildren().get(0)).setStyle("-fx-text-fill: #6ea8ff;");
-        services.getChildren().add(more);
+        Region rule = Ui.rule();
+        resources.add(rule, 0, row++, 4, 1);
+        resources.addRow(row, Ui.label("All teams", "text-strong"), number(totals[0], totals[0] == 0),
+                number(totals[1], false), number(totals[2], false));
+    }
+
+    private static int[] counts(List<TeamDto> teams) {
+        int[] counts = new int[3];
+        for (TeamDto t : teams) {
+            switch (bucket(t)) {
+                case "available" -> counts[0]++;
+                case "committed" -> counts[1]++;
+                default -> counts[2]++;
+            }
+        }
+        return counts;
+    }
+
+    /** Exclusive classification of a team for resource figures. */
+    static String bucket(TeamDto t) {
+        if (t.status() == TeamStatus.OUT_OF_SERVICE || t.link() != LinkStatus.ONLINE) {
+            return "unavailable";
+        }
+        if (t.status() == TeamStatus.EN_ROUTE || t.status() == TeamStatus.ON_SCENE) {
+            return "committed";
+        }
+        return "available";
+    }
+
+    private static Label number(int value, boolean alarming) {
+        Label label = Ui.label(String.valueOf(value), "mono");
+        if (alarming) {
+            label.getStyleClass().addAll("text-critical", "text-strong");
+            Ui.tip(label, "No team of this type can be dispatched right now");
+        }
+        return label;
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private int rank(String code) {
+        IncidentPriorityDto p = ctx.state().priorities.get(code);
+        return p == null ? 999 : p.rank();
     }
 }

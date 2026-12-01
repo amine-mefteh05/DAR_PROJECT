@@ -4,46 +4,46 @@ import javafx.scene.SnapshotParameters;
 import javafx.scene.image.Image;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
-import javafx.scene.paint.CycleMethod;
-import javafx.scene.paint.LinearGradient;
-import javafx.scene.paint.Stop;
 import javafx.scene.shape.Rectangle;
-import javafx.scene.shape.SVGPath;
-import javafx.scene.shape.StrokeLineCap;
-import javafx.scene.shape.StrokeLineJoin;
 
-/** RESQNET mark: a rescue-red rounded square crossed by a heartbeat line. */
+/**
+ * RESQNET mark: a square holding an open cross, four arms converging on one point (several services
+ * coordinated on one incident). Monochrome on purpose: colour is reserved for operational meaning.
+ */
 public final class Logo {
 
     private Logo() {
     }
 
-    public static StackPane create(double size) {
+    /** @param onDark true on the charcoal navigation (light mark), false on light surfaces (dark mark) */
+    public static StackPane create(double size, boolean onDark) {
         Rectangle square = new Rectangle(size, size);
-        square.setArcWidth(size * 0.6);
-        square.setArcHeight(size * 0.6);
-        square.setFill(new LinearGradient(0, 0, 1, 1, true, CycleMethod.NO_CYCLE,
-                new Stop(0, Color.web("#ff6a6c")), new Stop(1, Color.web("#d92f32"))));
-        SVGPath pulse = new SVGPath();
-        pulse.setContent("M3 15 H9 L11.5 9 L15 21 L18 11 L20 15 H27");
-        pulse.setFill(Color.TRANSPARENT);
-        pulse.setStroke(Color.WHITE);
-        pulse.setStrokeWidth(2.4);
-        pulse.setStrokeLineCap(StrokeLineCap.ROUND);
-        pulse.setStrokeLineJoin(StrokeLineJoin.ROUND);
-        double scale = size / 30.0;
-        pulse.setScaleX(scale);
-        pulse.setScaleY(scale);
-        StackPane logo = new StackPane(square, pulse);
-        logo.setMinSize(size, size);
-        logo.setMaxSize(size, size);
-        return logo;
+        square.setArcWidth(size * 0.2);
+        square.setArcHeight(size * 0.2);
+        square.setFill(Color.web(onDark ? "#ece9e2" : "#1b1c1e"));
+        Color ink = Color.web(onDark ? "#1d1e21" : "#ffffff");
+        double thickness = size * 0.15;
+        double arm = size * 0.21;
+        double offset = size * 0.09 + arm / 2;
+        StackPane mark = new StackPane(square,
+                arm(thickness, arm, 0, -offset, ink), arm(thickness, arm, 0, offset, ink),
+                arm(arm, thickness, -offset, 0, ink), arm(arm, thickness, offset, 0, ink));
+        mark.setMinSize(size, size);
+        mark.setMaxSize(size, size);
+        return mark;
+    }
+
+    private static Rectangle arm(double width, double height, double dx, double dy, Color fill) {
+        Rectangle r = new Rectangle(width, height, fill);
+        r.setTranslateX(dx);
+        r.setTranslateY(dy);
+        return r;
     }
 
     /** Window icon rendered from the vector mark. */
     public static Image image(double size) {
         SnapshotParameters parameters = new SnapshotParameters();
         parameters.setFill(Color.TRANSPARENT);
-        return create(size).snapshot(parameters, null);
+        return create(size, false).snapshot(parameters, null);
     }
 }

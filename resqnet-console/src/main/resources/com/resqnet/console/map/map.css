@@ -1,55 +1,58 @@
+/* RESQNET map: same palette and meanings as the console (see css/resqnet.css). */
+
 html, body, #map {
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100%;
-  background: #0b1220;
+  background: #ebe8e2;
   font-family: "Segoe UI", Arial, sans-serif;
   overflow: hidden;
 }
 
 .leaflet-container {
-  background: #0b1220;
+  background: #ebe8e2;
 }
 
-/*
- * Navy tint of the Esri dark-gray basemap. A translucent layer is used instead of CSS filters:
- * filtered layers are composited at 1x by the JavaFX WebView on high-DPI displays (only a quarter of
- * the map would be painted).
- */
+/* Warm tint of the light-gray basemap (translucent layer: CSS filters break HiDPI rendering in WebView). */
 .tint-layer {
   position: absolute;
   left: -100000px;
   top: -100000px;
   width: 200000px;
   height: 200000px;
-  background: rgba(10, 24, 60, 0.42);
+  background: rgba(240, 232, 216, 0.22);
   pointer-events: none;
 }
 
-.zoomed-out .team-code {
+.zoomed-out .unit-code {
   display: none;
 }
 
 .leaflet-control-attribution {
-  background: rgba(10, 15, 28, 0.75) !important;
-  color: #7d8ba5 !important;
+  background: rgba(255, 255, 255, 0.82) !important;
+  color: #75787c !important;
   font-size: 10px;
 }
 
 .leaflet-control-attribution a {
-  color: #8fb3ff !important;
-}
-
-.leaflet-bar a {
-  background: #142039 !important;
-  color: #cfd8e8 !important;
-  border-bottom-color: #24324f !important;
+  color: #4b4e52 !important;
 }
 
 .leaflet-bar {
-  border: 1px solid #24324f !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4) !important;
+  border: 1px solid #cbc6bc !important;
+  border-radius: 3px !important;
+  box-shadow: 0 2px 8px rgba(27, 28, 30, 0.12) !important;
+}
+
+.leaflet-bar a {
+  background: #ffffff !important;
+  color: #1b1c1e !important;
+  border-bottom-color: #e3dfd7 !important;
+}
+
+.leaflet-bar a:hover {
+  background: #f2f0eb !important;
 }
 
 #offline-banner {
@@ -58,11 +61,11 @@ html, body, #map {
   left: 50%;
   transform: translateX(-50%);
   z-index: 1000;
-  background: rgba(245, 192, 74, 0.14);
-  border: 1px solid rgba(245, 192, 74, 0.5);
-  color: #f5c862;
+  background: #fcf2e6;
+  border: 1px solid #ecccab;
+  color: #8a4509;
   padding: 6px 12px;
-  border-radius: 8px;
+  border-radius: 3px;
   font-size: 12px;
 }
 
@@ -80,142 +83,130 @@ html, body, #map {
 
 .inc-core {
   position: absolute;
-  left: 3px;
-  top: 3px;
-  width: 28px;
-  height: 28px;
+  left: 5px;
+  top: 5px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  border: 2px solid #ffffff;
+  box-sizing: border-box;
+  box-shadow: 0 1px 4px rgba(27, 28, 30, 0.35);
 }
 
 .inc-core img {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
 
-.sev4 .inc-core { background: #ff4d4f; }
-.sev3 .inc-core { background: #ff8a3d; }
-.sev2 .inc-core { background: #e0a92e; }
-.sev1 .inc-core { background: #2fbf7a; }
+.sev4 .inc-core { background: #b42318; }
+.sev3 .inc-core { background: #c4620d; }
+.sev2 .inc-core { background: #a98410; }
+.sev1 .inc-core { background: #85878b; }
 
+/* awaiting dispatch: dashed ring, static (no animation) */
 .inc-ring {
   position: absolute;
   left: 0;
   top: 0;
   width: 34px;
   height: 34px;
+  box-sizing: border-box;
   border-radius: 50%;
-  opacity: 0;
+  border: 2px dashed transparent;
 }
 
-.attention .inc-ring {
-  animation: pulse 1.8s ease-out infinite;
-}
-
-.sev4 .inc-ring { background: rgba(255, 77, 79, 0.55); }
-.sev3 .inc-ring { background: rgba(255, 138, 61, 0.5); }
-.sev2 .inc-ring { background: rgba(245, 192, 74, 0.45); }
-.sev1 .inc-ring { background: rgba(61, 214, 140, 0.45); }
-
-@keyframes pulse {
-  0% { transform: scale(0.6); opacity: 0.9; }
-  100% { transform: scale(2.3); opacity: 0; }
+.awaiting .inc-ring {
+  border-color: #1b1c1e;
 }
 
 .inc.selected .inc-core {
-  border-color: #ffffff;
-  box-shadow: 0 0 0 4px rgba(76, 141, 255, 0.65), 0 2px 10px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #1b1c1e;
 }
 
 .inc-rank {
   position: absolute;
-  right: -7px;
-  top: -6px;
-  min-width: 15px;
-  height: 15px;
+  right: -6px;
+  top: -5px;
+  min-width: 14px;
+  height: 14px;
   padding: 0 3px;
-  border-radius: 8px;
-  background: #0a0f1c;
-  border: 1px solid #4c8dff;
-  color: #cfe0ff;
+  border-radius: 2px;
+  background: #1b1c1e;
+  color: #ffffff;
+  font-family: Consolas, "Courier New", monospace;
   font-size: 9.5px;
   font-weight: 700;
-  line-height: 15px;
+  line-height: 14px;
   text-align: center;
 }
 
-/* ---------------------------------------------------------- teams */
+/* ---------------------------------------------------------- rescue teams */
 
-.team-marker {
+.unit-marker {
   transition: transform 1.9s linear;
 }
 
-.leaflet-zoom-anim .team-marker, .no-anim .team-marker {
+.leaflet-zoom-anim .unit-marker, .no-anim .unit-marker {
   transition: none;
 }
 
-.team {
+.unit {
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
-.team-box {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background: #101a2e;
-  border: 2px solid #3dd68c;
+.unit-box {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 2px solid #ffffff;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 1px 4px rgba(27, 28, 30, 0.35);
+  background: #2e7d4f;
 }
 
-.team-box img {
-  width: 14px;
-  height: 14px;
+.unit-box img {
+  width: 13px;
+  height: 13px;
 }
 
-.team-code {
+.unit-code {
   margin-top: 2px;
   padding: 0 4px;
-  border-radius: 4px;
-  background: rgba(10, 15, 28, 0.85);
-  color: #cfd8e8;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #cbc6bc;
+  color: #1b1c1e;
+  font-family: Consolas, "Courier New", monospace;
   font-size: 9.5px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
 }
 
-.st-AVAILABLE .team-box { border-color: #3dd68c; }
-.st-EN_ROUTE .team-box { border-color: #4c8dff; background: #12244a; }
-.st-ON_SCENE .team-box { border-color: #b57bff; background: #24173f; }
-.st-RETURNING .team-box { border-color: #2bc7c9; }
-.st-OUT_OF_SERVICE .team-box { border-color: #6b7a93; opacity: 0.55; }
+.st-AVAILABLE .unit-box { background: #2e7d4f; }
+.st-EN_ROUTE .unit-box, .st-ON_SCENE .unit-box { background: #2b2d31; }
+.st-RETURNING .unit-box { background: #ffffff; border-color: #2b2d31; }
+.st-OUT_OF_SERVICE .unit-box { background: #a39f97; }
 
-.team.lost .team-box {
-  border-color: #ff4d4f;
-  border-style: dashed;
-  animation: blink 1.2s ease-in-out infinite;
+.unit.lost .unit-box {
+  background: #b42318;
 }
 
-.team.lost .team-code {
-  background: rgba(255, 77, 79, 0.85);
-  color: #fff;
+.unit.lost .unit-code {
+  background: #b42318;
+  border-color: #b42318;
+  color: #ffffff;
 }
 
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-
-.team.selected .team-box {
-  box-shadow: 0 0 0 4px rgba(76, 141, 255, 0.65), 0 2px 8px rgba(0, 0, 0, 0.6);
+.unit.selected .unit-box {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #1b1c1e;
 }
 
 /* ---------------------------------------------------------- centers */
@@ -227,52 +218,44 @@ html, body, #map {
 }
 
 .center-box {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #3b7bf6, #7a5cff);
-  border: 2px solid rgba(255, 255, 255, 0.9);
+  width: 26px;
+  height: 26px;
+  border-radius: 3px;
+  background: #1b1c1e;
+  border: 2px solid #ffffff;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 1px 5px rgba(27, 28, 30, 0.35);
 }
 
 .center-box img {
-  width: 17px;
-  height: 17px;
+  width: 15px;
+  height: 15px;
 }
 
 .center-code {
-  margin-top: 3px;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: rgba(59, 123, 246, 0.9);
-  color: #fff;
+  margin-top: 2px;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: #1b1c1e;
+  color: #ffffff;
+  font-family: Consolas, "Courier New", monospace;
   font-size: 10px;
   font-weight: 700;
-}
-
-/* ---------------------------------------------------------- routes */
-
-.route-enroute {
-  stroke-dasharray: 6 8;
-  animation: dash 1s linear infinite;
-}
-
-@keyframes dash {
-  to { stroke-dashoffset: -14; }
 }
 
 /* ---------------------------------------------------------- tooltips */
 
 .leaflet-tooltip.rq-tip {
-  background: #131f37;
-  color: #e6ecf7;
-  border: 1px solid #2a3a5c;
-  border-radius: 8px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  background: #ffffff;
+  color: #1b1c1e;
+  border: 1px solid #cbc6bc;
+  border-radius: 3px;
+  box-shadow: 0 3px 10px rgba(27, 28, 30, 0.14);
   font-size: 11.5px;
+  line-height: 1.45;
   padding: 6px 9px;
 }
 
@@ -281,9 +264,9 @@ html, body, #map {
 }
 
 .rq-tip b {
-  color: #ffffff;
+  color: #1b1c1e;
 }
 
 .rq-tip .muted {
-  color: #8796b1;
+  color: #75787c;
 }

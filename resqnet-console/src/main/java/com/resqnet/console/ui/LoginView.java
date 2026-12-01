@@ -5,33 +5,43 @@ import atlantafx.base.controls.PasswordTextField;
 import com.resqnet.common.dto.OperatorSession;
 import com.resqnet.console.service.Async;
 import com.resqnet.console.service.Backend;
+import java.io.InputStream;
 import java.util.function.Consumer;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
-import javafx.scene.layout.FlowPane;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import org.kordamp.ikonli.Ikon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignA;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignB;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignL;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignR;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignT;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-/** Sign-in screen: connectivity check (RMI through JNDI), credentials and demo accounts. */
+/**
+ * Sign-in screen. Left: what RESQNET is, illustrated by one supplied photograph (assets/images, see
+ * docs/DESIGN_ASSET_INVENTORY.md). Right: connection check (RMI through JNDI), credentials and the
+ * demonstration accounts.
+ */
 public final class LoginView extends HBox {
 
+    private static final Logger log = LoggerFactory.getLogger(LoginView.class);
     private static final String DEMO_PASSWORD = "resqnet2026";
+    /** Copied unchanged from assets/images by the build (resqnet-console/pom.xml). */
+    private static final String PHOTO = "/com/resqnet/console/images/emergency_operations.png";
+    private static final double PHOTO_MAX_WIDTH = 640;
 
     private final Backend backend;
     private final Consumer<OperatorSession> onLogin;
     private final CustomTextField username = new CustomTextField();
     private final PasswordTextField password = new PasswordTextField();
-    private final Label error = Ui.label("", "form-error");
+    private final Label error = Ui.wrapped("", "form-error");
     private final HBox serverStatus = new HBox(8);
     private final Button signIn = Ui.primary("Sign in", null);
 
@@ -39,104 +49,156 @@ public final class LoginView extends HBox {
         this.backend = backend;
         this.onLogin = onLogin;
         getStyleClass().add("login-root");
-        VBox hero = hero();
-        HBox.setHgrow(hero, Priority.ALWAYS);
-        getChildren().addAll(hero, form());
+        VBox intro = intro();
+        HBox.setHgrow(intro, Priority.ALWAYS);
+        getChildren().addAll(intro, panel());
         checkServer();
     }
 
-    private VBox hero() {
-        Label brand = Ui.label("RESQNET", "brand-name");
-        brand.setStyle("-fx-font-size: 22px;");
-        HBox brandRow = Ui.row(12, Logo.create(42), brand);
+    // ------------------------------------------------------------------ introduction
 
-        Label title = Ui.label("Every rescue,\ncoordinated in real time.", "hero-title");
-        Label subtitle = Ui.label("Distributed emergency coordination platform connecting the civil protection centers "
-                + "of Greater Tunis with their rescue teams in the field.", "hero-subtitle");
-        subtitle.setMaxWidth(560);
+    private VBox intro() {
+        HBox brand = Ui.row(10, Logo.create(26, false), Ui.label("RESQNET", "login-brand"));
+        Label headline = Ui.wrapped("Emergency coordination for Greater Tunis", "login-headline");
+        headline.setMaxWidth(620);
+        Label lede = Ui.wrapped("RESQNET connects the civil protection coordination centers of Tunis, Ariana and "
+                + "Ben Arous with their rescue teams in the field. Incidents, dispatch decisions and the position of "
+                + "every unit are shared in real time.", "login-lede");
+        lede.setMaxWidth(580);
 
-        VBox features = new VBox(18,
-                feature(MaterialDesignT.TRANSIT_CONNECTION_VARIANT, "Live coordination between centers",
-                        "Incidents, dispatches and alerts broadcast instantly over JMS"),
-                feature(MaterialDesignB.BRAIN, "Explainable dispatch recommendations",
-                        "A Python decision engine ranks the teams, reached through CORBA"),
-                feature(MaterialDesignR.RADIO_TOWER, "Field telemetry and failure detection",
-                        "Units report positions over UDP, silent units are flagged within seconds"));
+        VBox intro = new VBox(brand, Ui.spacer(), Ui.col(12, headline, lede), photoBlock(), Ui.spacer());
+        intro.getStyleClass().add("login-intro");
+        VBox.setMargin(intro.getChildren().get(3), new Insets(28, 0, 0, 0));
+        return intro;
+    }
 
-        FlowPane tech = new FlowPane(8, 8);
-        for (String t : new String[] {"Java RMI", "JMS · ActiveMQ Artemis", "CORBA · JacORB / omniORBpy", "UDP", "JNDI",
-                "PostgreSQL", "JavaFX"}) {
-            tech.getChildren().add(Ui.badge(t, "outline"));
+    /** The supplied photograph at its natural aspect ratio (never cropped or stretched), with a caption. */
+    private Node photoBlock() {
+        Image image = loadPhoto();
+        if (image == null) {
+            // Professional fallback: no invented imagery, the three centers are listed instead.
+            VBox centers = Ui.col(6, Ui.overline("Coordination centers"),
+                    Ui.label("Tunis Central  ·  Ariana North  ·  Ben Arous South", "text-secondary"));
+            return centers;
         }
-        VBox hero = new VBox(28, brandRow, Ui.spacer(), title, subtitle, features, Ui.spacer(), tech);
-        hero.getStyleClass().add("login-hero");
-        return hero;
+        ImageView view = new ImageView(image);
+        view.setPreserveRatio(true);
+        view.setSmooth(true);
+        StackPane frame = new StackPane(view);
+        frame.getStyleClass().add("photo-frame");
+        frame.setMaxWidth(Region.USE_PREF_SIZE);
+        frame.setMaxHeight(Region.USE_PREF_SIZE);
+        StackPane.setAlignment(view, Pos.TOP_LEFT);
+        Label caption = Ui.wrapped("Fire and medical crews working together at a road traffic collision.", "caption");
+        VBox block = new VBox(8, frame, caption);
+        block.setAlignment(Pos.TOP_LEFT);
+        // Scale with the window: as wide as the column allows (max 640 px) while leaving room for the text.
+        Runnable fit = () -> {
+            Region column = (Region) block.getParent();
+            if (column == null) {
+                return;
+            }
+            double ratio = image.getWidth() / image.getHeight();
+            double byWidth = column.getWidth() - 112;
+            double byHeight = (column.getHeight() - 360) * ratio;
+            double width = Math.max(260, Math.min(PHOTO_MAX_WIDTH, Math.min(byWidth, byHeight)));
+            view.setFitWidth(width);
+            caption.setMaxWidth(width);
+        };
+        block.parentProperty().addListener((o, a, parent) -> {
+            if (parent instanceof Region region) {
+                region.widthProperty().addListener((x, y, z) -> fit.run());
+                region.heightProperty().addListener((x, y, z) -> fit.run());
+                fit.run();
+            }
+        });
+        view.setFitWidth(PHOTO_MAX_WIDTH);
+        return block;
     }
 
-    private static HBox feature(Ikon ikon, String title, String text) {
-        HBox row = Ui.row(14, Ui.toneIcon(ikon, "info", 20, "kpi-icon"),
-                Ui.col(2, Ui.label(title, "hero-feature-title"), Ui.label(text, "hero-feature-text")));
-        row.getStyleClass().add("hero-feature");
-        return row;
+    private static Image loadPhoto() {
+        try (InputStream in = LoginView.class.getResourceAsStream(PHOTO)) {
+            if (in == null) {
+                log.warn("Sign-in photograph {} not found: typographic fallback used", PHOTO);
+                return null;
+            }
+            Image image = new Image(in);
+            return image.isError() ? null : image;
+        } catch (Exception e) {
+            log.warn("Sign-in photograph not loaded: {}", e.getMessage());
+            return null;
+        }
     }
 
-    private VBox form() {
-        Label title = Ui.label("Sign in", "page-title");
-        title.setStyle("-fx-font-size: 26px;");
-        Label subtitle = Ui.label("Access the operator console of your coordination center.", "text-secondary");
+    // ------------------------------------------------------------------ sign-in panel
 
-        username.setPromptText("Username");
-        username.setLeft(Ui.icon(MaterialDesignA.ACCOUNT_OUTLINE, 17));
+    private VBox panel() {
+        Label title = Ui.label("Sign in", "login-title");
+        Label subtitle = Ui.wrapped("Use the operator account of your coordination center.", "text-secondary");
+
+        username.setPromptText("e.g. tunis.dispatch");
+        username.setLeft(Ui.icon(MaterialDesignA.ACCOUNT_OUTLINE, 16, "icon-muted"));
         password.setPromptText("Password");
-        password.setLeft(Ui.icon(MaterialDesignL.LOCK_OUTLINE, 17));
+        password.setLeft(Ui.icon(MaterialDesignL.LOCK_OUTLINE, 16, "icon-muted"));
         password.setOnAction(e -> signIn());
+        username.setOnAction(e -> password.requestFocus());
         signIn.setMaxWidth(Double.MAX_VALUE);
         signIn.setDefaultButton(true);
-        signIn.setStyle("-fx-padding: 11 14 11 14; -fx-font-size: 14px;");
         signIn.setOnAction(e -> signIn());
-        error.setWrapText(true);
 
-        FlowPane demo = new FlowPane(8, 8);
-        demo.getChildren().addAll(
+        VBox fields = new VBox(6, Ui.label("Username", "form-label"), username);
+        VBox secret = new VBox(6, Ui.label("Password", "form-label"), password);
+        serverStatus.setAlignment(Pos.TOP_LEFT);
+
+        VBox demo = new VBox(0,
                 demoAccount("tunis.dispatch", "Sarra Ben Salah", "Dispatcher · TUN"),
                 demoAccount("tunis.supervisor", "Youssef Trabelsi", "Supervisor · TUN"),
                 demoAccount("ariana.dispatch", "Ines Gharbi", "Dispatcher · ARI"),
                 demoAccount("benarous.dispatch", "Karim Jaziri", "Dispatcher · BEN"));
 
-        VBox fields = new VBox(10, Ui.label("Username", "form-label"), username, Ui.label("Password", "form-label"), password);
-        VBox form = new VBox(16, title, subtitle, serverStatus, fields, signIn, error, Ui.hline(),
-                Ui.label("DEMO ACCOUNTS (password " + DEMO_PASSWORD + ")", "section-label"), demo);
-        form.getStyleClass().add("login-form");
-        form.setAlignment(Pos.CENTER_LEFT);
-        form.setPrefWidth(500);
-        form.setMinWidth(460);
-        form.setPadding(new Insets(48, 56, 48, 56));
-        return form;
+        Region rule = Ui.rule();
+        VBox panel = new VBox(title, subtitle, serverStatus, fields, secret, signIn, error, rule,
+                Ui.overline("Demonstration accounts"), demo,
+                Ui.wrapped("Select an account to fill in the form. Password: " + DEMO_PASSWORD, "form-hint"),
+                Ui.spacer(), Ui.label("RESQNET 1.0.0 · " + backend.endpoint(), "text-muted", "text-xsmall"));
+        VBox.setMargin(subtitle, new Insets(6, 0, 18, 0));
+        VBox.setMargin(serverStatus, new Insets(0, 0, 18, 0));
+        VBox.setMargin(secret, new Insets(14, 0, 20, 0));
+        VBox.setMargin(error, new Insets(10, 0, 0, 0));
+        VBox.setMargin(rule, new Insets(16, 0, 16, 0));
+        VBox.setMargin(demo, new Insets(8, 0, 8, 0));
+        panel.getStyleClass().add("login-panel");
+        panel.setPrefWidth(440);
+        panel.setMinWidth(400);
+        panel.setMaxWidth(460);
+        return panel;
     }
 
-    private VBox demoAccount(String user, String name, String role) {
-        VBox chip = new VBox(2, Ui.label(name, "text-primary", "text-small", "text-strong"), Ui.label(role, "text-muted", "text-small"));
-        chip.getStyleClass().add("demo-chip");
-        chip.setPrefWidth(185);
-        chip.setOnMouseClicked(e -> {
+    private HBox demoAccount(String user, String name, String role) {
+        VBox who = Ui.col(1, Ui.label(name, "text-strong", "text-small"), Ui.code(user, "text-xsmall"));
+        HBox row = new HBox(10, Ui.grow(who), Ui.label(role, "text-muted", "text-small"));
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("demo-row");
+        row.setOnMouseClicked(e -> {
             username.setText(user);
             password.setText(DEMO_PASSWORD);
             signIn.requestFocus();
         });
-        return chip;
+        return row;
     }
 
     private void checkServer() {
-        serverStatus.getChildren().setAll(Ui.dot("unknown"), Ui.label("Contacting the coordination server...", "text-muted", "text-small"));
-        Async.run(backend::ping, info -> serverStatus.getChildren().setAll(Ui.dot("online"),
-                Ui.label("Connected to " + info.product() + " " + info.version() + "  ·  " + backend.endpoint(),
-                        "text-secondary", "text-small")), message -> {
-            Hyperlink retry = new Hyperlink("Retry");
-            retry.setOnAction(e -> checkServer());
-            serverStatus.getChildren().setAll(Ui.dot("lost"),
-                    Ui.label("Server unreachable at " + backend.endpoint() + " (start the backend)", "form-error"), retry);
-        });
-        serverStatus.setAlignment(Pos.CENTER_LEFT);
+        serverStatus.getChildren().setAll(Ui.dot(Ui.Tone.NEUTRAL),
+                Ui.label("Contacting the coordination server...", "text-muted", "text-small"));
+        Async.run(backend::ping, info -> serverStatus.getChildren().setAll(Ui.dot(Ui.Tone.OK),
+                Ui.label("Coordination server available (version " + info.version() + ")", "text-secondary", "text-small")),
+                message -> {
+                    Label retry = Ui.link("Retry", this::checkServer);
+                    Label text = Ui.wrapped("Coordination server unreachable at " + backend.endpoint()
+                            + ". Start the backend, then retry.", "form-error");
+                    text.setMaxWidth(300);
+                    serverStatus.getChildren().setAll(Ui.dot(Ui.Tone.CRITICAL), Ui.grow(text), retry);
+                });
     }
 
     private void signIn() {
@@ -149,7 +211,7 @@ public final class LoginView extends HBox {
         }
         signIn.setDisable(true);
         signIn.setText("Signing in...");
-        Async.run(() -> backend.login(user, secret), session -> onLogin.accept(session), message -> {
+        Async.run(() -> backend.login(user, secret), onLogin::accept, message -> {
             signIn.setDisable(false);
             signIn.setText("Sign in");
             error.setText(message);
@@ -157,7 +219,7 @@ public final class LoginView extends HBox {
         });
     }
 
-    /** Used by the screenshot tour and demos: signs in without typing. */
+    /** Used by the screenshot tour and demonstrations: signs in without typing. */
     public void autoLogin(String user) {
         username.setText(user);
         password.setText(DEMO_PASSWORD);
