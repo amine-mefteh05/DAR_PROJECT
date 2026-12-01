@@ -310,8 +310,8 @@ AI coding assistant; each team member should continue on feature branches with t
 
 - Map tiles: Esri World Light Gray Canvas (Esri, HERE, Garmin, © OpenStreetMap contributors); map
   library: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause), bundled.
-- Sign-in photograph: `assets/images/emergency_operations.png`, supplied by the project team; confirm its
-  usage rights before publishing the repository (see [docs/DESIGN_ASSET_INVENTORY.md](docs/DESIGN_ASSET_INVENTORY.md)).
+- Sign-in photograph: `assets/images/emergency_operations.png`, supplied by the project team for this
+  private repository (see [docs/DESIGN_ASSET_INVENTORY.md](docs/DESIGN_ASSET_INVENTORY.md)).
 - Fonts: [Inter](https://rsms.me/inter/) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/)
   (SIL Open Font License), bundled.
 - UI: [AtlantaFX](https://github.com/mkpaz/atlantafx) (MIT), [Ikonli](https://kordamp.org/ikonli/) with
