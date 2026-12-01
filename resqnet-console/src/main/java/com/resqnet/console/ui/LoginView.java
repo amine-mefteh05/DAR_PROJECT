@@ -160,7 +160,8 @@ public final class LoginView extends HBox {
         VBox panel = new VBox(title, subtitle, serverStatus, fields, secret, signIn, error, rule,
                 Ui.overline("Demonstration accounts"), demo,
                 Ui.wrapped("Select an account to fill in the form. Password: " + DEMO_PASSWORD, "form-hint"),
-                Ui.spacer(), Ui.label("RESQNET 1.0.0 · " + backend.endpoint(), "text-muted", "text-xsmall"));
+                Ui.spacer(), Ui.label("RESQNET " + com.resqnet.common.config.Version.current() + " · " + backend.endpoint(),
+                        "text-muted", "text-xsmall"));
         VBox.setMargin(subtitle, new Insets(6, 0, 18, 0));
         VBox.setMargin(serverStatus, new Insets(0, 0, 18, 0));
         VBox.setMargin(secret, new Insets(14, 0, 20, 0));
