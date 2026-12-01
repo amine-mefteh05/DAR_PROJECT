@@ -4,6 +4,8 @@ Images supplied for RESQNET in [`assets/images/`](../assets/images). Every file 
 the originals are kept unchanged under their original names. Selected files are packaged as they are by
 the console build (see the `<resources>` section of
 [`resqnet-console/pom.xml`](../resqnet-console/pom.xml)); nothing is copied, re-encoded or cropped on disk.
+All supplied images are versioned in the (private) repository, including those not used today, so that
+they remain available for later choices.
 
 Selection rule: an image is used only where it adds context or comprehension without competing with
 operational data, never behind text and never as a stand-in for real information.
@@ -39,9 +41,9 @@ All files are 8-bit RGBA PNGs.
 - **Implementation:** packaged unchanged as `com/resqnet/console/images/emergency_operations.png`, loaded by
   `LoginView`. If the file is missing, the screen falls back to a typographic list of the three centers
   (no substitute image).
-- **Considerations:** identifiable people (stock photograph): confirm the usage rights before publishing
-  the repository. The 1221 px source is sufficient up to 125 % display scaling; a 1600 px version would
-  stay sharp on 200 % (4K) displays.
+- **Considerations:** identifiable people (stock photograph); the repository is private and the image is
+  used for the project demonstration only. The 1221 px source is sufficient up to 125 % display scaling;
+  a 1600 px version would stay sharp on 200 % (4K) displays.
 
 ### `city_emergency_map.png`: not used, kept as a design reference
 
@@ -108,5 +110,5 @@ and data. If you want to provide more, these would genuinely help:
 | `empty_no_requests.png` | Line drawing: two hands or two buildings linked by a line | No pending mutual-aid request (Coordination centers) | 1:1, 256 × 256, transparent PNG | Same set as above |
 | `resqnet_mark.svg` (+ `resqnet_mark_512.png`) | Professionally drawn version of the RESQNET mark (square with an open cross of four arms) | Window icon, navigation rail, sign-in screen (currently drawn in code by `Logo.java`) | 1:1, vector + 512 × 512 transparent PNG | Monochrome; one dark and one light version |
 
-Before publishing the repository, confirm the licence of every image kept in `assets/images/`, including
-the unused ones, or remove the unused files from the published version.
+The repository is private: the supplied images are kept for the project demonstration. If the project
+were ever published, the licence of each image would have to be confirmed first.
