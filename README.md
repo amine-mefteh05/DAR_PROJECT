@@ -210,16 +210,16 @@ CORBA recommendTeams(INC-2026-0107) -> 4 recommendation(s), engine 0.30 ms, roun
 
 | Suite | Count | What it proves |
 |---|---|---|
-| `resqnet-common` unit tests | 16 | HMAC heartbeat codec (tampering, wrong secret, oversize, out-of-range), JSON event envelope, selector injection, domain rules, geo maths, Java serialization of DTOs. |
+| `resqnet-common` unit tests | 17 | HMAC heartbeat codec (tampering, wrong secret, oversize, out-of-range), JSON event envelope, selector injection, domain rules, geo maths, Java serialization of DTOs, version stamped by the build. |
 | `resqnet-server` unit tests | 7 | IDL enum alignment (Java ↔ IDL), UDP link supervision with a controllable clock (timeout, recovery, replay, staleness, reboot). |
 | `resqnet-server` integration tests | 22 | Real PostgreSQL (Testcontainers): full mission lifecycle, authorization rules, mutual aid, engine outage fallback, **12 concurrent dispatches → exactly one assignment**, DB constraint. **CORBA interop** with the real Python engine image. **JMS** on an embedded Artemis broker (selectors, queues, transacted redelivery, JNDI). **RMI** over TCP with JNDI lookups, typed exceptions, deserialization filter. **UDP** over real sockets (silence detection, forged datagrams). |
 | `resqnet-field-sim` unit tests | 2 | Simulated vehicle state machine (dispatch, arrival, recall, return to base; radio cut keeps sequence numbers advancing). |
 | `resqnet-console` unit tests | 3 | Consistency of the console's live picture, run on the JavaFX thread without a window: stale JMS events are ignored, an RMI snapshot never rolls back newer events (subscribe-then-snapshot), no duplicate notifications. |
 | Python `decision-engine/tests` | 25 | Scoring and triage rules, input validation, and IIOP round trips (omniORBpy client → engine process). |
 
-75 automated tests, all passing on 30 November 2026, plus the end-to-end check (passed in 75 s on a freshly
-reset stack) and failure experiments (database outage, container recreation, radio loss). Detailed inventory,
-results and outputs: **[docs/TESTING.md](docs/TESTING.md)**.
+76 automated tests, all passing on 1 December 2026 for release 1.1.0, plus the end-to-end check (passed in
+74 s against the 1.1.0 Docker images) and failure experiments (database outage, container recreation, radio
+loss). Detailed inventory, results and outputs: **[docs/TESTING.md](docs/TESTING.md)**.
 
 ## 9. Project structure
 

@@ -1,6 +1,6 @@
 # Tests
 
-RESQNET is tested at three levels: **automated tests** (75: 50 Java, 25 Python), an **end-to-end check**
+RESQNET is tested at three levels: **automated tests** (76: 51 Java, 25 Python), an **end-to-end check**
 that drives the running Docker stack through every protocol, and **failure experiments** on the running
 stack. Nothing in the distributed tests is mocked: they use real PostgreSQL, a real Artemis broker, the real
 Python engine over IIOP, real RMI and UDP sockets.
@@ -22,10 +22,11 @@ toolkit without opening a window; on a machine without a display they are report
 
 ## 2. Inventory
 
-### resqnet-common (16 unit tests)
+### resqnet-common (17 unit tests)
 
 | Class | Tests |
 |---|---|
+| `VersionTest` (1) | the product version is stamped into the build from the POM (no hard-coded version anywhere) |
 | `HeartbeatCodecTest` (7) | round trip of every field; decoding at an offset of a larger buffer; **tampered payload rejected**; **datagram signed with another secret rejected**; validly signed but out-of-range content rejected; garbage and oversized datagrams rejected; weak secrets refused |
 | `LiveEventTest` (3) | JSON round trip with typed payload; payload must match the declared event type; **JMS selectors reject injection** |
 | `DomainRulesTest` (6) | only documented manual incident transitions; only idle or returning teams are dispatchable; haversine distance against a known value; movement never overshoots; invalid coordinates rejected; DTOs survive Java serialization as used by RMI |
@@ -63,32 +64,37 @@ toolkit without opening a window; on a machine without a display they are report
 | `test_triage.py` (6) | critical outranks low; unattended incident rises above a covered one; waiting time increases priority; bounded, explained scores; duplicate codes rejected; empty input |
 | `test_corba_roundtrip.py` (4) | **omniORBpy client → engine process over IIOP**: status and version attribute; `recommendTeams`; `InvalidRequest` user exception; `prioritizeIncidents` |
 
-## 3. Latest results (30 November 2026)
+## 3. Latest results (1 December 2026, release 1.1.0)
 
 Environment: Windows 11 Pro, JDK 21.0.13 (Temurin), Maven 3.10.2 (wrapper), Docker Desktop (engine 29.2.0).
 
 | Suite | Result |
 |---|---|
-| `mvnw verify` (all Java modules) | **50 tests, 0 failures, 0 errors, 0 skipped**; BUILD SUCCESS in 1 min 05 s |
-| Python (`--no-cache-filter test`, pytest really executed) | **25 passed** in 0.41 s |
-| End-to-end check on a freshly reset stack | **PASSED** in 75 s (output below) |
+| `mvnw verify` (all Java modules, version 1.1.0) | **51 tests, 0 failures, 0 errors, 0 skipped**; BUILD SUCCESS in 56 s |
+| Python (`--no-cache-filter test`, pytest really executed) | **25 passed** in 0.49 s |
+| End-to-end check against the 1.1.0 Docker images (server and simulator rebuilt, decision engine 1.0.0) | **PASSED** in 74 s (output below) |
 
 ```text
 RESQNET end-to-end check against rmi://localhost:1099
 [ 1] RMI      signed in as tunis.dispatch; remote services looked up through JNDI
 [ 2] JMS      subscribed to the incident, assignment and alert topics (JNDI lookups)
 [ 3] RMI+JMS  reported INC-2026-0107; INCIDENT_CREATED received on the incidents topic
-[ 4] CORBA    Python engine ranked FIR-02 first (73.1/100) among 10 candidates; engine 0.54 ms, IIOP round trip 6.10 ms
+[ 4] CORBA    Python engine ranked FIR-02 first (73.1/100) among 10 candidates; engine 0.87 ms, IIOP round trip 6.38 ms
 [ 5] RMI+JMS  dispatched FIR-02 (assignment #17); validated by the Java server, order sent on the dispatch queue
-[ 6] JMS+UDP  FIR-02 drove to the scene in 31 s (24 UDP heartbeats received) and reported its arrival over JMS
-[ 7] UDP      SIMULATION: radio of AMB-02 cut; declared LOST 8 s later (8 s heartbeat timeout), alert broadcast over JMS
+[ 6] JMS+UDP  FIR-02 drove to the scene in 30 s (27 UDP heartbeats received) and reported its arrival over JMS
+[ 7] UDP      SIMULATION: radio of AMB-02 cut; declared LOST 7 s later (8 s heartbeat timeout), alert broadcast over JMS
 [ 8] UDP      AMB-02 back online; 4 missed heartbeat(s) measured from the sequence numbers
-[ 9] RMI+JMS  INC-2026-0107 resolved; FIR-02 drove back and is available again after 30 s
+[ 9] RMI+JMS  INC-2026-0107 resolved; FIR-02 drove back and is available again after 31 s
 [10] Health   PostgreSQL, Artemis, decision engine, RMI registry and UDP telemetry probes are healthy
-END-TO-END CHECK PASSED in 75 s (22 live events received over JMS)
+END-TO-END CHECK PASSED in 74 s (16 live events received over JMS)
 ```
 
-(Simulated time runs 8× faster than real time, hence the short drives.)
+(Simulated time runs 8× faster than real time, hence the short drives. The radio loss is declared 8 s
+after the unit's last heartbeat, which can be slightly less than 8 s after the cut command.)
+
+The redesigned console was also checked visually on live data with the screenshot tour: every screen at
+1440 × 900; the overview, incidents, teams, allocation, sign-in and report form at the 1200 × 760 minimum;
+the overview at 1920 × 1080. A selection of these captures is in [screenshots](screenshots).
 
 ## 4. Failure experiments on the running stack
 
