@@ -15,7 +15,7 @@ operational picture change **live**, and silent field units are detected within 
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-![RESQNET live map](docs/screenshots/live-map.png)
+![RESQNET operator console: overview](docs/screenshots/overview.png)
 
 ---
 
@@ -97,27 +97,38 @@ failure handling): **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 ## 4. Features
 
-| Module | What the operator can do |
+| Screen | What the operator can do |
 |---|---|
-| **Overview dashboard** | Live KPIs, CORBA triage queue, live activity journal, incidents by category, severity mix, 24-hour report histogram, health of the five distributed services. |
-| **Live map** | Leaflet map in a WebView: incidents (severity, triage rank, pulsing when unattended or critical), units moving in real time, dispatch routes, centers, blinking units on radio-link loss, detail panel. Offline grid fallback when tiles are unavailable. |
-| **Incidents** | Search and filters, triage-ranked table, detail drawer with audit timeline, engaged teams, status changes (with release and recall of teams), notes, recall. |
-| **Rescue teams** | Fleet cards with status, mission, radio-link health from UDP (last heartbeat, loss rate, battery). Supervisors register teams and take them in or out of service. |
-| **Resource allocation** | Ranked recommendations from the Python engine with score breakdown, ETA, distance, warnings, mutual-aid tagging, engine and IIOP timings; confirmed dispatch; manual dispatch when the engine is down. |
-| **Coordination centers** | Live picture of the three centers (incidents, teams, operators online), mutual-aid inbox with accept/decline and history. |
-| **System monitoring** | Health probes (PostgreSQL, Artemis, decision engine, RMI registry, UDP), distributed counters, per-unit UDP link table with **simulation** controls (cut or restore a radio link), event journal. |
+| **Overview** | See the situation at a glance: open and critical incidents, incidents awaiting dispatch (longest wait), team availability, unreachable units, average response time; incidents requiring attention in priority order with one action each; situation map; available, committed and unavailable teams by type; recent operational activity. |
+| **Map** | Light map of Greater Tunis: incidents by severity (dashed ring while awaiting dispatch, priority rank), teams by state moving in real time, coordination centers, dispatch routes; details and actions for the selected item; offline grid when tiles cannot be loaded. |
+| **Incidents** | Open, awaiting dispatch, in progress and closed views with live counts; search, severity, category and center filters; details with location, casualties, caller report, assigned teams (recall), timeline, status updates and notes. |
+| **Rescue teams** | Teams grouped as *needs attention*, *available*, *committed* and *unavailable*, with assignment, radio contact and battery from field telemetry; supervisors register teams and take them in or out of service. |
+| **Resource allocation** | Ranked recommendations with arrival time, match score and a plain-language reason, a "why this team" breakdown, confirmed dispatch, mutual-aid requests to other centers, and manual dispatch if the decision engine is unavailable. |
+| **Coordination centers** | The three centers side by side; mutual-aid requests to accept or decline; history of requests sent and received. |
+| **System monitoring** | The technical view, for administrators: service probes with technology and endpoint (JDBC, JMS, CORBA/IIOP, RMI, UDP), traffic counters, UDP telemetry links with the **simulated** radio failure, full event journal. |
+
+Operational screens speak the operators' language; the distributed technologies are visible on
+*System monitoring*. The top bar summarises the platform's health in operational terms (for example
+"Recommendations unavailable" when the CORBA engine is down).
 
 | | |
 |---|---|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Allocation](docs/screenshots/allocation.png) |
-| Overview dashboard | Resource allocation (CORBA recommendations) |
+| ![Map](docs/screenshots/map.png) | ![Allocation](docs/screenshots/allocation.png) |
+| Map, with an incident selected | Resource allocation |
 | ![Incidents](docs/screenshots/incidents.png) | ![Teams](docs/screenshots/teams.png) |
-| Incidents | Rescue teams |
+| Incidents | Rescue teams (one unit unreachable) |
 | ![Centers](docs/screenshots/centers.png) | ![Monitoring](docs/screenshots/monitoring.png) |
 | Coordination centers and mutual aid | System monitoring |
 
-Sign-in screen: [docs/screenshots/login.png](docs/screenshots/login.png). Full-length captures:
-[dashboard](docs/screenshots/dashboard-full.png), [monitoring](docs/screenshots/monitoring-full.png).
+More captures: [sign-in](docs/screenshots/login.png), [incident report](docs/screenshots/report-incident.png),
+full-length [overview](docs/screenshots/overview-full.png) and [monitoring](docs/screenshots/monitoring-full.png),
+and the minimum window size (1200 × 760): [overview](docs/screenshots/overview-1200x760.png),
+[incidents](docs/screenshots/incidents-1200x760.png).
+
+**Design.** The interface follows a documented design system (colour used only for meaning, plain-language
+status vocabulary, measured contrast, responsive rules): [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
+The images supplied for the project are inventoried, with the reasons for using or not using each one, in
+[docs/DESIGN_ASSET_INVENTORY.md](docs/DESIGN_ASSET_INVENTORY.md).
 
 ## 5. Getting started
 
@@ -220,8 +231,9 @@ resqnet/
 ├── resqnet-server/            coordination server (RMI, JMS, UDP, CORBA client, PostgreSQL)
 ├── resqnet-field-sim/         SIMULATION of the rescue fleet (UDP heartbeats, JMS orders/reports)
 ├── resqnet-console/           JavaFX operator console (Leaflet map in a WebView)
+├── assets/images/             design assets supplied for the console (selection: docs/DESIGN_ASSET_INVENTORY.md)
 ├── deploy/                    Dockerfile of the Java services
-├── docs/                      architecture, CORBA report, demo script, tests, screenshots
+├── docs/                      architecture, CORBA report, design system, demo script, tests, screenshots
 ├── scripts/                   start, test, end-to-end check and reset scripts (PowerShell and shell)
 ├── docker-compose.yml
 └── pom.xml                    Maven multi-module build (wrapper: mvnw / mvnw.cmd)
@@ -287,7 +299,8 @@ AI coding assistant; each team member should continue on feature branches with t
 | UDP heartbeats with timeout-based failure detection | ✅ done, tested (`AgentLinkRegistryTest`, `HeartbeatReceiverIT`) |
 | JNDI for JMS resources and RMI service discovery | ✅ done, used by every component and in tests |
 | PostgreSQL persistence with Flyway, constraints, restart persistence | ✅ done (named volume; verified by recreating the database container) |
-| Dashboard, live map, incidents, teams, allocation, centers, monitoring | ✅ done |
+| Overview, map, incidents, teams, allocation, centers, monitoring | ✅ done |
+| Professional interface: design system, light theme, plain-language status, responsive from 1200 × 760 | ✅ done ([docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)), checked at 1200 × 760, 1440 × 900 and 1920 × 1080 |
 | Docker Compose with health checks | ✅ done |
 | Demo scenario and video script | ✅ done ([docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)) |
 | TLS for RMI / JMS / PostgreSQL | ⏳ not implemented (optional improvement: `SslRMIServerSocketFactory`, Artemis SSL acceptor) |
@@ -295,8 +308,10 @@ AI coding assistant; each team member should continue on feature branches with t
 
 ## 14. Credits
 
-- Map tiles: Esri World Dark Gray Canvas (Esri, HERE, Garmin, © OpenStreetMap contributors); map
+- Map tiles: Esri World Light Gray Canvas (Esri, HERE, Garmin, © OpenStreetMap contributors); map
   library: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause), bundled.
+- Sign-in photograph: `assets/images/emergency_operations.png`, supplied by the project team; confirm its
+  usage rights before publishing the repository (see [docs/DESIGN_ASSET_INVENTORY.md](docs/DESIGN_ASSET_INVENTORY.md)).
 - Fonts: [Inter](https://rsms.me/inter/) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/)
   (SIL Open Font License), bundled.
 - UI: [AtlantaFX](https://github.com/mkpaz/atlantafx) (MIT), [Ikonli](https://kordamp.org/ikonli/) with
