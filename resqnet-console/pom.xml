@@ -51,6 +51,20 @@
 
   <build>
     <finalName>resqnet-console</finalName>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- Supplied design assets (assets/images, see docs/DESIGN_ASSET_INVENTORY.md): only the selected files are
+           packaged, unchanged and under their original names. -->
+      <resource>
+        <directory>${project.basedir}/../assets/images</directory>
+        <targetPath>com/resqnet/console/images</targetPath>
+        <includes>
+          <include>emergency_operations.png</include>
+        </includes>
+      </resource>
+    </resources>
     <plugins>
       <!-- mvn -pl resqnet-console javafx:run -->
       <plugin>
