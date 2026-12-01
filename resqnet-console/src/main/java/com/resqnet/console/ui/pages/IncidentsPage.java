@@ -17,28 +17,29 @@ import com.resqnet.console.ui.Page;
 import com.resqnet.console.ui.Ui;
 import com.resqnet.console.ui.dialogs.Dialogs;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
-import java.util.function.Function;
-import javafx.beans.property.ReadOnlyObjectWrapper;
+import java.util.function.Predicate;
 import javafx.collections.ListChangeListener;
 import javafx.collections.MapChangeListener;
 import javafx.collections.transformation.FilteredList;
 import javafx.collections.transformation.SortedList;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
-import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -46,20 +47,39 @@ import javafx.scene.layout.VBox;
 import org.kordamp.ikonli.Ikon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignA;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignF;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignM;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignN;
 
-/** Incident management: searchable list, details, history, status changes and notes. */
+/** Incident management: filtered list by priority, details, timeline, status changes and notes. */
 public final class IncidentsPage extends Page {
 
+    private enum Scope {
+        OPEN("Open", IncidentDto::isActive),
+        AWAITING("Awaiting dispatch", i -> i.status() == IncidentStatus.REPORTED),
+        IN_PROGRESS("In progress", i -> i.status() == IncidentStatus.DISPATCHED || i.status() == IncidentStatus.ON_SCENE),
+        CLOSED("Closed", i -> !i.isActive());
+
+        private final String label;
+        private final Predicate<IncidentDto> test;
+
+        Scope(String label, Predicate<IncidentDto> test) {
+            this.label = label;
+            this.test = test;
+        }
+    }
+
     private final TableView<IncidentDto> table = new TableView<>();
-    private final VBox drawer = new VBox(14);
+    private final VBox drawer = new VBox(16);
     private final ScrollPane drawerScroll = new ScrollPane(drawer);
     private final CustomTextField search = new CustomTextField();
     private final ToggleGroup scope = new ToggleGroup();
+    private final Ui.Segment[] segments = new Ui.Segment[Scope.values().length];
     private final ComboBox<Object> severityFilter = new ComboBox<>();
     private final ComboBox<Object> categoryFilter = new ComboBox<>();
+    private final CheckBox mineOnly = new CheckBox("My center only");
+    private TableColumn<IncidentDto, IncidentDto> locationColumn;
+    private TableColumn<IncidentDto, IncidentDto> centerColumn;
+    private TableColumn<IncidentDto, IncidentDto> reportedColumn;
+    private TableColumn<IncidentDto, IncidentDto> teamsColumn;
     private FilteredList<IncidentDto> filtered;
     private IncidentDetails details;
     private String selectedCode;
@@ -80,7 +100,7 @@ public final class IncidentsPage extends Page {
 
     @Override
     public String subtitle() {
-        return "Every emergency reported by the coordination centers";
+        return "Every incident reported by the three centers, highest priority first";
     }
 
     @Override
@@ -92,34 +112,28 @@ public final class IncidentsPage extends Page {
     protected Node build() {
         ConsoleState state = ctx.state();
         filtered = new FilteredList<>(state.incidents);
-        SortedList<IncidentDto> sorted = new SortedList<>(filtered, Comparator
+        table.setItems(new SortedList<>(filtered, Comparator
                 .comparing((IncidentDto i) -> !i.isActive())
-                .thenComparing(i -> rank(i.code()))
+                .thenComparing(i -> i.isActive() ? rank(i.code()) : 0)
                 .thenComparing(i -> -i.severity().level())
-                .thenComparing(IncidentDto::reportedAt, Comparator.reverseOrder()));
-        table.setItems(sorted);
+                .thenComparing(IncidentDto::reportedAt, Comparator.reverseOrder())));
         configureTable();
 
-        search.setPromptText("Search code, title, address...");
-        search.setLeft(Ui.icon(MaterialDesignM.MAGNIFY, 16));
-        search.setPrefWidth(250);
+        for (Scope s : Scope.values()) {
+            segments[s.ordinal()] = new Ui.Segment(s.label, scope, s);
+        }
+        segments[0].setSelected(true);
+        Ui.keepSelection(scope);
+        scope.selectedToggleProperty().addListener((o, a, b) -> applyFilter());
+
+        search.setPromptText("Search code, title, address");
+        search.setLeft(Ui.icon(MaterialDesignM.MAGNIFY, 16, "icon-muted"));
+        search.setPrefWidth(240);
         search.setMinWidth(160);
         search.textProperty().addListener((o, a, b) -> applyFilter());
-        HBox chips = new HBox(6);
-        for (String s : new String[] {"Active", "Resolved", "All"}) {
-            ToggleButton chip = Ui.chip(s, scope);
-            chips.getChildren().add(chip);
-            chip.setSelected(s.equals("Active"));
-        }
-        Ui.fixed(chips);
-        scope.selectedToggleProperty().addListener((o, a, b) -> {
-            if (b == null) {
-                a.setSelected(true);
-            }
-            applyFilter();
-        });
         severityFilter.getItems().add("All severities");
-        severityFilter.getItems().addAll((Object[]) Severity.values());
+        severityFilter.getItems().addAll((Object[]) new Severity[] {Severity.CRITICAL, Severity.HIGH, Severity.MODERATE,
+                Severity.LOW});
         severityFilter.getSelectionModel().selectFirst();
         severityFilter.setConverter(Ui.converter(o -> o instanceof Severity s ? s.label() : String.valueOf(o)));
         severityFilter.valueProperty().addListener((o, a, b) -> applyFilter());
@@ -130,28 +144,31 @@ public final class IncidentsPage extends Page {
         categoryFilter.valueProperty().addListener((o, a, b) -> applyFilter());
         severityFilter.setMinWidth(Region.USE_PREF_SIZE);
         categoryFilter.setMinWidth(Region.USE_PREF_SIZE);
-        HBox toolbar = Ui.row(10, search, chips, severityFilter, categoryFilter);
+        mineOnly.selectedProperty().addListener((o, a, b) -> applyFilter());
+        mineOnly.setMinWidth(Region.USE_PREF_SIZE);
+        FlowPane toolbar = new FlowPane(10, 10, Ui.segmented(segments), search, severityFilter, categoryFilter, mineOnly);
+        toolbar.setAlignment(Pos.CENTER_LEFT);
 
-        table.setPlaceholder(Ui.emptyState(MaterialDesignC.CHECK_CIRCLE_OUTLINE, "No incident matches",
-                "Adjust the search or the filters, or report a new emergency."));
-        VBox tableCard = new VBox(table);
-        tableCard.getStyleClass().add("card-flat");
-        tableCard.setPadding(new javafx.geometry.Insets(4, 8, 8, 8));
+        table.setPlaceholder(Ui.empty(MaterialDesignC.CHECK_CIRCLE_OUTLINE, "No incident in this view",
+                "Change the filters or the search, or report a new incident."));
+        VBox tablePanel = Ui.panel(null, null, null, table);
         VBox.setVgrow(table, Priority.ALWAYS);
-        VBox left = new VBox(14, toolbar, tableCard);
-        VBox.setVgrow(tableCard, Priority.ALWAYS);
+        VBox left = new VBox(16, toolbar, tablePanel);
+        VBox.setVgrow(tablePanel, Priority.ALWAYS);
         HBox.setHgrow(left, Priority.ALWAYS);
+        left.setMinWidth(420);
 
-        drawer.getStyleClass().add("card");
         drawerScroll.setFitToWidth(true);
-        drawerScroll.setPrefWidth(430);
-        drawerScroll.setMinWidth(400);
-        drawerScroll.setVisible(false);
-        drawerScroll.setManaged(false);
+        drawerScroll.getStyleClass().add("panel");
+        drawerScroll.setPrefWidth(400);
+        drawerScroll.setMinWidth(340);
+        drawerScroll.setMaxWidth(440);
+        drawer.getStyleClass().add("panel-body");
+        drawer.setPadding(new Insets(16, 18, 18, 18));
+        showDrawer(false);
 
-        HBox content = new HBox(16, left, drawerScroll);
+        HBox content = new HBox(20, left, drawerScroll);
         content.getStyleClass().add("page");
-        VBox.setVgrow(content, Priority.ALWAYS);
 
         table.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> {
             if (b != null && !b.code().equals(selectedCode)) {
@@ -160,6 +177,7 @@ public final class IncidentsPage extends Page {
         });
         state.incidents.addListener((ListChangeListener<IncidentDto>) c -> {
             table.refresh();
+            updateCounts();
             if (selectedCode != null) {
                 state.incident(selectedCode).filter(i -> details == null || i.version() != details.incident().version())
                         .ifPresent(i -> load(selectedCode));
@@ -173,11 +191,15 @@ public final class IncidentsPage extends Page {
     @Override
     public void onShow(Object argument) {
         if (argument instanceof String code && code.startsWith("INC")) {
-            scope.getToggles().stream().filter(t -> "All".equals(t.getUserData())).findFirst()
-                    .ifPresent(t -> t.setSelected(true));
+            ctx.state().incident(code).ifPresent(i -> {
+                Scope target = i.isActive() ? Scope.OPEN : Scope.CLOSED;
+                segments[target.ordinal()].setSelected(true);
+            });
             open(code);
-            table.getItems().stream().filter(i -> i.code().equals(code)).findFirst()
-                    .ifPresent(i -> table.getSelectionModel().select(i));
+            table.getItems().stream().filter(i -> i.code().equals(code)).findFirst().ifPresent(i -> {
+                table.getSelectionModel().select(i);
+                table.scrollTo(i);
+            });
         }
     }
 
@@ -188,79 +210,89 @@ public final class IncidentsPage extends Page {
 
     private void applyFilter() {
         String text = search.getText() == null ? "" : search.getText().strip().toLowerCase(Locale.ROOT);
-        String sc = scope.getSelectedToggle() == null ? "Active" : (String) scope.getSelectedToggle().getUserData();
+        Scope sc = scope.getSelectedToggle() == null ? Scope.OPEN : (Scope) scope.getSelectedToggle().getUserData();
         Object sev = severityFilter.getValue();
         Object cat = categoryFilter.getValue();
-        filtered.setPredicate(i -> (sc.equals("All") || (sc.equals("Active") == i.isActive()))
+        String me = ctx.backend().centerCode();
+        filtered.setPredicate(i -> sc.test.test(i)
                 && (!(sev instanceof Severity s) || i.severity() == s)
                 && (!(cat instanceof IncidentCategory c) || i.category() == c)
+                && (!mineOnly.isSelected() || i.centerCode().equals(me))
                 && (text.isEmpty() || (i.code() + " " + i.title() + " " + i.address() + " " + i.centerCode())
                 .toLowerCase(Locale.ROOT).contains(text)));
+        updateCounts();
+    }
+
+    private void updateCounts() {
+        List<IncidentDto> all = ctx.state().incidents;
+        for (Scope s : Scope.values()) {
+            segments[s.ordinal()].setCount(all.stream().filter(s.test).count());
+        }
     }
 
     // ------------------------------------------------------------------ table
 
     private void configureTable() {
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        table.getColumns().add(column("TRIAGE", 70, i -> {
-            IncidentPriorityDto p = ctx.state().priorities.get(i.code());
-            Label rank = Ui.label(p == null || !i.isActive() ? "-" : "#" + p.rank(), "rank-badge");
-            if (p != null && p.rank() == 1 && i.isActive()) {
-                rank.getStyleClass().add("first");
-            }
-            return rank;
+        TableColumn<IncidentDto, IncidentDto> severity = Ui.column("Severity", 118, i -> Ui.severity(i.severity()));
+        severity.setMinWidth(118);
+        table.getColumns().add(severity);
+        table.getColumns().add(Ui.column("Incident", 300, i -> {
+            Label title = Ui.label(i.title(), "text-strong");
+            title.setMinWidth(0);
+            return Ui.col(3, title, Ui.row(8, Ui.code(i.code(), "text-xsmall"),
+                    Ui.label(i.category().label(), "text-muted", "text-small")));
         }));
-        table.getColumns().add(column("INCIDENT", 330, i -> {
-            Label title = Ui.label(i.title(), "text-primary", "text-strong");
-            return Ui.row(10, Ui.toneIcon(Icons.category(i.category()), tone(i.severity()), 16, "feed-icon"),
-                    Ui.col(2, title, Ui.label(i.code() + "  ·  " + i.category().label(), "text-muted", "text-small")));
-        }));
-        table.getColumns().add(column("SEVERITY", 100, i -> Ui.severityBadge(i.severity())));
-        table.getColumns().add(column("STATUS", 110, i -> Ui.incidentStatusBadge(i.status())));
-        table.getColumns().add(column("CENTER", 90, i -> Ui.badge(i.centerCode(), "outline")));
-        table.getColumns().add(column("REPORTED", 110, i -> Ui.col(1, Ui.label(Ui.ago(i.reportedAt()), "text-secondary"),
-                Ui.label(Ui.time(i.reportedAt()), "text-muted", "text-small"))));
-        table.getColumns().add(column("TEAMS", 150, i -> !i.engagedTeams().isEmpty()
-                ? Ui.label(String.join(", ", i.engagedTeams()), "text-secondary", "text-small", "mono")
-                : i.isActive() ? Ui.badge("Awaiting dispatch", "critical") : Ui.label("-", "text-muted")));
-    }
-
-    private TableColumn<IncidentDto, IncidentDto> column(String title, double width, Function<IncidentDto, Node> render) {
-        TableColumn<IncidentDto, IncidentDto> column = new TableColumn<>(title);
-        column.setPrefWidth(width);
-        column.setSortable(false);
-        column.setReorderable(false);
-        column.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue()));
-        column.setCellFactory(c -> new TableCell<>() {
-            @Override
-            protected void updateItem(IncidentDto item, boolean empty) {
-                super.updateItem(item, empty);
-                setText(null);
-                setGraphic(empty || item == null ? null : render.apply(item));
-            }
+        locationColumn = Ui.column("Location", 200, i -> {
+            Label place = Ui.label(Ui.place(i), "text-secondary", "text-small");
+            place.setMinWidth(0);
+            return place;
         });
-        return column;
+        table.getColumns().add(locationColumn);
+        TableColumn<IncidentDto, IncidentDto> status = Ui.column("Status", 150, i -> Ui.incidentStatus(i.status()));
+        status.setMinWidth(150);
+        table.getColumns().add(status);
+        teamsColumn = Ui.column("Teams", 130, i -> !i.engagedTeams().isEmpty()
+                ? Ui.label(String.join(", ", i.engagedTeams()), "code-text", "text-xsmall")
+                : Ui.label(i.isActive() ? "None assigned" : "–", i.isActive() ? "text-attention" : "text-muted", "text-small"));
+        table.getColumns().add(teamsColumn);
+        TableColumn<IncidentDto, IncidentDto> priority = Ui.column("Priority", 78, i -> {
+            IncidentPriorityDto p = ctx.state().priorities.get(i.code());
+            return Ui.label(p == null || !i.isActive() ? "–" : "#" + p.rank(), "code-text");
+        });
+        priority.setMinWidth(78);
+        table.getColumns().add(priority);
+        reportedColumn = Ui.column("Reported", 110, i -> Ui.col(1, Ui.label(Ui.ago(i.reportedAt()), "text-small"),
+                Ui.label(Ui.dateTime(i.reportedAt()), "code-text", "text-xsmall")));
+        table.getColumns().add(reportedColumn);
+        centerColumn = Ui.column("Center", 72, i -> Ui.tag(i.centerCode(), "code"));
+        table.getColumns().add(centerColumn);
     }
 
-    private static String tone(Severity severity) {
-        String tone = Ui.severityTone(severity);
-        return tone.equals("moderate") ? "warning" : tone.equals("low") ? "success" : tone;
+    /** The details pane takes room from the table: secondary columns step aside while it is open. */
+    private void showDrawer(boolean visible) {
+        drawerScroll.setVisible(visible);
+        drawerScroll.setManaged(visible);
+        if (locationColumn != null) {
+            locationColumn.setVisible(!visible);
+            centerColumn.setVisible(!visible);
+            reportedColumn.setVisible(!visible);
+            teamsColumn.setVisible(!visible);
+        }
     }
 
-    // ------------------------------------------------------------------ details drawer
+    // ------------------------------------------------------------------ details pane
 
     private void open(String code) {
         selectedCode = code;
-        drawerScroll.setVisible(true);
-        drawerScroll.setManaged(true);
+        showDrawer(true);
         load(code);
     }
 
     private void close() {
         selectedCode = null;
         details = null;
-        drawerScroll.setVisible(false);
-        drawerScroll.setManaged(false);
+        showDrawer(false);
         table.getSelectionModel().clearSelection();
     }
 
@@ -276,100 +308,97 @@ public final class IncidentsPage extends Page {
     private void renderDrawer() {
         IncidentDto i = details.incident();
         boolean mine = i.centerCode().equals(ctx.backend().centerCode());
-        Button close = new Button(null, Ui.icon(MaterialDesignC.CLOSE, 15));
-        close.getStyleClass().add("icon-button");
+        Button close = Ui.iconButton(MaterialDesignC.CLOSE, "Close the details");
         close.setOnAction(e -> close());
 
-        Label title = Ui.label(i.title(), "card-title");
-        title.setWrapText(true);
-        title.setStyle("-fx-font-size: 16px;");
-        VBox header = Ui.col(10,
-                Ui.row(10, Ui.toneIcon(Icons.category(i.category()), tone(i.severity()), 20, "type-icon"),
-                        Ui.grow(Ui.col(2, Ui.label(i.code(), "code-text"), Ui.label(i.category().label(), "text-muted", "text-small"))),
-                        close),
-                title,
-                Ui.row(6, Ui.severityBadge(i.severity()), Ui.incidentStatusBadge(i.status()), Ui.badge(i.centerCode(), "outline")));
+        HBox top = Ui.row(8, Ui.icon(Icons.category(i.category()), 16, "icon-muted"), Ui.code(i.code()),
+                Ui.tag(i.centerCode(), "code"), Ui.spacer(), close);
+        VBox.setMargin(top, new Insets(-6, -8, 0, 0));
+        VBox header = Ui.col(8, top, Ui.wrapped(i.title(), "text-large"),
+                Ui.row(16, Ui.severity(i.severity()), Ui.incidentStatus(i.status())));
 
-        IncidentPriorityDto p = ctx.state().priorities.get(i.code());
-        VBox facts = Ui.col(8,
-                fact("Reported", Ui.dateTime(i.reportedAt()) + " by " + i.reportedBy()),
-                fact("Waiting", i.isActive() ? Ui.elapsed(i.reportedAt()) : "-"),
-                fact("Address", i.address() == null ? "-" : i.address()),
-                fact("Coordinates", i.location().toString()),
-                fact("Victims", String.valueOf(i.estimatedVictims())),
-                fact("Triage", p == null || !i.isActive() ? "-" : "#" + p.rank() + "  ·  " + Ui.number(p.score(), 1) + "/100"));
-        if (p != null && i.isActive()) {
-            Label why = Ui.label(p.rationale(), "text-muted", "text-small");
-            why.setWrapText(true);
-            facts.getChildren().add(why);
-        }
-
-        Button allocate = Ui.primary("Allocate resources", MaterialDesignA.ARROW_RIGHT);
-        allocate.setDisable(!i.isActive() || !mine);
+        Button allocate = Ui.primary("Allocate teams", MaterialDesignA.ARROW_RIGHT);
         allocate.setOnAction(e -> ctx.shell().navigate("allocation", i.code()));
-        MenuButton status = new MenuButton("Change status");
-        status.getStyleClass().add("btn-ghost");
+        MenuButton status = new MenuButton("Update status");
+        status.getStyleClass().addAll("btn", "secondary");
         for (IncidentStatus target : i.status().manualTransitions()) {
-            MenuItem item = new MenuItem(target.label());
+            MenuItem item = new MenuItem(Ui.incidentStatusText(target));
             item.setOnAction(e -> changeStatus(i, target));
             status.getItems().add(item);
         }
-        status.setDisable(status.getItems().isEmpty() || !mine);
-        Button note = Ui.ghost("Add note", MaterialDesignN.NOTE_EDIT_OUTLINE);
-        note.setDisable(!ctx.backend().session().role().name().matches("DISPATCHER|SUPERVISOR"));
-        note.setOnAction(e -> addNote(i));
-        Button onMap = Ui.ghost(null, MaterialDesignM.MAP_MARKER_OUTLINE);
-        Ui.tip(onMap, "Show on the live map");
-        onMap.setOnAction(e -> ctx.shell().navigate("map", "incident:" + i.code()));
         status.setMinWidth(Region.USE_PREF_SIZE);
-        FlowPane actions = new FlowPane(8, 8, allocate, status, note, onMap);
-        VBox actionBox = Ui.col(6, actions);
+        Button note = Ui.secondary("Add note", null);
+        note.setOnAction(e -> addNote(i));
+        Button onMap = Ui.iconButton(MaterialDesignM.MAP_MARKER_OUTLINE, "Show on the map");
+        onMap.setOnAction(e -> ctx.shell().navigate("map", "incident:" + i.code()));
+        FlowPane actions = new FlowPane(8, 8);
+        if (mine && i.isActive()) {
+            actions.getChildren().add(allocate);
+        }
+        if (mine && !status.getItems().isEmpty()) {
+            actions.getChildren().add(status);
+        }
+        actions.getChildren().addAll(note, onMap);
+
+        drawer.getChildren().setAll(header, actions);
         if (!mine) {
-            actionBox.getChildren().add(Ui.label("Handled by center " + i.centerCode() + ": read-only for you.", "form-hint"));
+            drawer.getChildren().add(Ui.notice(Ui.Tone.NEUTRAL, MaterialDesignA.ACCOUNT_LOCK_OUTLINE, null,
+                    "Handled by center " + i.centerCode() + ". You can follow it and add notes; its owner assigns "
+                            + "the teams and updates the status."));
         }
 
-        drawer.getChildren().setAll(header, actionBox, Ui.hline(), Ui.label("DETAILS", "section-label"), facts);
-        if (i.description() != null) {
-            Label description = Ui.label(i.description(), "text-secondary");
-            description.setWrapText(true);
-            drawer.getChildren().addAll(Ui.label("CALLER REPORT", "section-label"), description);
+        IncidentPriorityDto p = ctx.state().priorities.get(i.code());
+        GridPane facts = Ui.facts(104);
+        Ui.fact(facts, "Location", Ui.place(i));
+        Ui.fact(facts, "Coordinates", Ui.code(String.format(Locale.ROOT, "%.4f, %.4f", i.location().latitude(),
+                i.location().longitude())));
+        Ui.fact(facts, "Casualties", i.estimatedVictims() + " estimated");
+        Ui.fact(facts, "Reported", Ui.dateTime(i.reportedAt()) + " by " + i.reportedBy());
+        if (i.isActive()) {
+            Ui.fact(facts, "Elapsed", Ui.elapsed(i.reportedAt()));
         }
-        drawer.getChildren().addAll(Ui.hline(), Ui.label("TEAMS (" + details.assignments().size() + ")", "section-label"));
+        if (p != null && i.isActive()) {
+            Ui.fact(facts, "Priority", "#" + p.rank() + " of open incidents. " + p.rationale());
+        }
+        drawer.getChildren().addAll(Ui.rule(), facts);
+
+        if (i.description() != null && !i.description().isBlank()) {
+            drawer.getChildren().addAll(Ui.overline("Caller report"), Ui.wrapped(i.description(), "text-secondary"));
+        }
+
+        drawer.getChildren().addAll(Ui.rule(), Ui.overline("Assigned teams (" + details.assignments().size() + ")"));
         if (details.assignments().isEmpty()) {
             drawer.getChildren().add(Ui.label("No team has been dispatched yet.", "text-muted", "text-small"));
         }
         for (AssignmentDto a : details.assignments()) {
             drawer.getChildren().add(assignmentRow(a, mine));
         }
-        drawer.getChildren().addAll(Ui.hline(), Ui.label("TIMELINE", "section-label"), timeline());
-    }
-
-    private HBox fact(String label, String value) {
-        Label k = Ui.label(label, "text-muted", "text-small");
-        k.setMinWidth(92);
-        Label v = Ui.label(value, "text-primary", "text-small");
-        v.setWrapText(true);
-        return Ui.row(10, k, Ui.grow(v));
+        drawer.getChildren().addAll(Ui.rule(), Ui.overline("Timeline"), timeline());
     }
 
     private HBox assignmentRow(AssignmentDto a, boolean mine) {
-        String engine = a.engineScore() == null ? "manual dispatch" : "engine " + Ui.number(a.engineScore(), 0) + "/100";
-        VBox text = Ui.col(2, Ui.row(8, Ui.label(a.teamCode(), "code-text"), Ui.badge(a.status().label(),
-                        a.status().isActive() ? "info" : "neutral"), a.mutualAid() ? Ui.badge("MUTUAL AID", "violet") : new Region()),
-                Ui.label(Ui.time(a.assignedAt()) + " · " + engine + (a.etaMinutes() == null ? ""
-                        : " · ETA " + Ui.number(a.etaMinutes(), 0) + " min"), "text-muted", "text-small"));
-        HBox row = Ui.row(10, Ui.toneIcon(Icons.teamType(a.teamType()), "info", 15, "feed-icon"), Ui.grow(text));
+        String eta = a.etaMinutes() == null ? "" : " · ETA " + Ui.number(a.etaMinutes(), 0) + " min";
+        String origin = a.engineScore() == null ? "manual dispatch" : "recommended (" + Ui.number(a.engineScore(), 0) + "/100)";
+        VBox text = Ui.col(3,
+                Ui.row(8, Ui.code(a.teamCode()), Ui.label(a.teamType() == null ? "" : a.teamType().label(), "text-muted",
+                        "text-small"), a.mutualAid() ? Ui.tag("Mutual aid") : new Region()),
+                Ui.row(10, a.status().isActive() ? Ui.status(Ui.Tone.ACTIVE, a.status().label())
+                        : Ui.status(Ui.Tone.NEUTRAL, a.status().label()), Ui.label(Ui.time(a.assignedAt()) + eta,
+                        "text-muted", "text-small")),
+                Ui.label("Dispatched by " + a.assignedBy() + ", " + origin, "text-muted", "text-xsmall"));
+        HBox row = Ui.row(10, Ui.icon(a.teamType() == null ? MaterialDesignA.ACCOUNT_GROUP_OUTLINE
+                : Icons.teamType(a.teamType()), 16, "icon-muted"), Ui.grow(text));
+        row.setAlignment(Pos.TOP_LEFT);
         if (a.status().isActive() && mine) {
-            Button recall = Ui.button("Recall", MaterialDesignA.ARROW_U_LEFT_TOP, "btn-danger-ghost");
-            recall.getStyleClass().add("btn-small");
+            Button recall = Ui.small(Ui.danger("Recall", null));
             recall.setOnAction(e -> Dialogs.confirm(ctx, "Recall " + a.teamCode() + "?",
-                    "The assignment is cancelled and " + a.teamCode() + " receives a RECALL order over JMS.",
+                    "The assignment is cancelled and " + a.teamCode() + " is ordered back to its base. The incident returns "
+                            + "to the dispatch queue if no other team is assigned.",
                     "Recall team", true, () -> Async.run(
                             () -> ctx.backend().allocation().cancel(ctx.backend().token(), a.id(), "Recalled from console"),
                             done -> ctx.shell().success(a.teamCode() + " recalled"), ctx.shell()::error)));
             row.getChildren().add(recall);
         }
-        row.getStyleClass().add("list-row");
         return row;
     }
 
@@ -378,19 +407,22 @@ public final class IncidentsPage extends Page {
         var history = details.history();
         for (int k = history.size() - 1; k >= 0; k--) {
             HistoryEntryDto h = history.get(k);
-            Region dotLine = new Region();
-            dotLine.getStyleClass().add("timeline-line");
-            VBox.setVgrow(dotLine, Priority.ALWAYS);
             Region dot = new Region();
             dot.getStyleClass().add("timeline-dot");
-            VBox rail = new VBox(dot, dotLine);
+            Region line = new Region();
+            line.getStyleClass().add("timeline-line");
+            VBox.setVgrow(line, Priority.ALWAYS);
+            VBox rail = new VBox(dot, line);
             rail.setAlignment(Pos.TOP_CENTER);
-            rail.setMinWidth(12);
-            Label what = Ui.label(humanAction(h), "text-primary", "text-small", "text-strong");
-            Label detail = Ui.label(h.details() == null ? "" : h.details(), "text-secondary", "text-small");
-            detail.setWrapText(true);
-            VBox text = Ui.col(2, what, detail, Ui.label(Ui.timeSeconds(h.at()) + " · " + h.actor(), "feed-meta"));
-            HBox item = Ui.row(12, rail, Ui.grow(text));
+            rail.setMinWidth(9);
+            VBox.setMargin(dot, new Insets(4, 0, 0, 0));
+            VBox text = Ui.col(2, Ui.label(humanAction(h), "text-strong", "text-small"));
+            if (h.details() != null && !h.details().isBlank()) {
+                text.getChildren().add(Ui.wrapped(h.details(), "text-secondary", "text-small"));
+            }
+            text.getChildren().add(Ui.label(h.actor(), "text-muted", "text-xsmall"));
+            text.setPadding(new Insets(0, 0, 12, 0));
+            HBox item = new HBox(10, Ui.label(Ui.timeSeconds(h.at()), "timeline-time"), rail, Ui.grow(text));
             item.setAlignment(Pos.TOP_LEFT);
             item.getStyleClass().add("timeline-item");
             box.getChildren().add(item);
@@ -400,17 +432,17 @@ public final class IncidentsPage extends Page {
 
     private static String humanAction(HistoryEntryDto h) {
         return switch (h.action()) {
-            case "STATUS_CHANGED" -> (h.fromStatus() == null ? "" : h.fromStatus().label() + " → ")
-                    + (h.toStatus() == null ? "" : h.toStatus().label());
+            case "STATUS_CHANGED" -> (h.fromStatus() == null ? "" : Ui.incidentStatusText(h.fromStatus()) + " → ")
+                    + (h.toStatus() == null ? "" : Ui.incidentStatusText(h.toStatus()));
             case "TEAM_DISPATCHED" -> "Team dispatched";
             case "TEAM_ON_SCENE" -> "Team on scene";
             case "TEAM_RELEASED" -> "Team released";
             case "TEAM_RECALLED" -> "Team recalled";
-            case "ORDER_ACKNOWLEDGED" -> "Order acknowledged";
+            case "ORDER_ACKNOWLEDGED" -> "Order acknowledged by the unit";
             case "MUTUAL_AID_REQUESTED" -> "Mutual aid requested";
-            case "NOTE" -> "Operator note";
-            case "REPORTED" -> "Emergency reported";
-            default -> h.action();
+            case "NOTE" -> "Note";
+            case "REPORTED" -> "Incident reported";
+            default -> h.action().replace('_', ' ').toLowerCase(Locale.ROOT);
         };
     }
 
@@ -419,21 +451,24 @@ public final class IncidentsPage extends Page {
         note.setPromptText("Note for the timeline (optional)");
         note.setPrefRowCount(3);
         note.setWrapText(true);
-        Button cancel = Ui.ghost("Cancel", null);
         boolean releases = target == IncidentStatus.RESOLVED || target == IncidentStatus.CANCELLED;
-        Button ok = Ui.primary("Set " + target.label().toLowerCase(Locale.ROOT), MaterialDesignC.CHECK);
-        VBox body = Ui.col(10, Ui.label(releases && !incident.engagedTeams().isEmpty()
-                ? "Engaged teams (" + String.join(", ", incident.engagedTeams()) + ") will be released and recalled to base."
-                : "The change is recorded and broadcast to every center.", "dialog-text"), note);
-        VBox card = Dialogs.card(incident.code() + ": " + incident.status().label() + " → " + target.label(), null, body, 480,
-                cancel, ok);
+        Button cancel = Ui.secondary("Cancel", null);
+        Button ok = target == IncidentStatus.CANCELLED ? Ui.dangerPrimary("Cancel incident", null)
+                : Ui.primary("Mark as " + Ui.incidentStatusText(target).toLowerCase(Locale.ROOT), null);
+        Label effect = Ui.wrapped(releases && !incident.engagedTeams().isEmpty()
+                ? "Assigned teams (" + String.join(", ", incident.engagedTeams()) + ") are released and return to base."
+                : "The change is recorded in the timeline and shared with every center.", "dialog-text");
+        VBox card = Dialogs.card(incident.code() + ": " + Ui.incidentStatusText(incident.status()) + " → "
+                + Ui.incidentStatusText(target), null, Ui.col(10, effect, note), 480, cancel, ok);
         cancel.setOnAction(e -> ctx.shell().closeDialog());
         ok.setOnAction(e -> {
             ok.setDisable(true);
-            Async.run(() -> ctx.backend().incidents().changeStatus(ctx.backend().token(), incident.code(), target, note.getText()),
+            Async.run(() -> ctx.backend().incidents().changeStatus(ctx.backend().token(), incident.code(), target,
+                            note.getText()),
                     updated -> {
                         ctx.shell().closeDialog();
-                        ctx.shell().success(updated.code() + " is now " + updated.status().label().toLowerCase(Locale.ROOT));
+                        ctx.shell().success(updated.code() + " is now " + Ui.incidentStatusText(updated.status())
+                                .toLowerCase(Locale.ROOT));
                     }, message -> {
                         ok.setDisable(false);
                         ctx.shell().error(message);
@@ -447,16 +482,24 @@ public final class IncidentsPage extends Page {
         note.setPromptText("Information from the field, caller update...");
         note.setPrefRowCount(4);
         note.setWrapText(true);
-        Button cancel = Ui.ghost("Cancel", null);
-        Button ok = Ui.primary("Add to timeline", MaterialDesignF.FORMAT_LIST_BULLETED);
-        VBox card = Dialogs.card("Add a note to " + incident.code(), null, note, 480, cancel, ok);
+        Label error = Ui.wrapped("", "form-error");
+        Button cancel = Ui.secondary("Cancel", null);
+        Button ok = Ui.primary("Add to timeline", null);
+        VBox card = Dialogs.card("Add a note to " + incident.code(), "Notes are visible to every center.",
+                Ui.col(8, note, error), 480, cancel, ok);
         cancel.setOnAction(e -> ctx.shell().closeDialog());
-        ok.setOnAction(e -> Async.run(() -> ctx.backend().incidents().addNote(ctx.backend().token(), incident.code(),
-                        note.getText()),
-                updated -> {
-                    ctx.shell().closeDialog();
-                    load(incident.code());
-                }, ctx.shell()::error));
+        ok.setOnAction(e -> {
+            if (note.getText() == null || note.getText().isBlank()) {
+                error.setText("Write the note first.");
+                return;
+            }
+            Async.run(() -> ctx.backend().incidents().addNote(ctx.backend().token(), incident.code(), note.getText()),
+                    updated -> {
+                        ctx.shell().closeDialog();
+                        ctx.shell().success("Note added to " + incident.code());
+                        load(incident.code());
+                    }, error::setText);
+        });
         ctx.shell().showDialog(card);
     }
 }

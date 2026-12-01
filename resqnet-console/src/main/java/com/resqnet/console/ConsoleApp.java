@@ -1,6 +1,6 @@
 package com.resqnet.console;
 
-import atlantafx.base.theme.PrimerDark;
+import atlantafx.base.theme.PrimerLight;
 import com.resqnet.common.dto.OperatorSession;
 import com.resqnet.common.model.EventLevel;
 import com.resqnet.console.service.Async;
@@ -38,13 +38,13 @@ public final class ConsoleApp extends Application {
     public void start(Stage stage) {
         Locale.setDefault(Locale.ENGLISH);
         loadFonts();
-        Application.setUserAgentStylesheet(new PrimerDark().getUserAgentStylesheet());
+        Application.setUserAgentStylesheet(new PrimerLight().getUserAgentStylesheet());
         config = ConsoleConfig.load();
         backend = new Backend(config.rmiHost(), config.rmiPort());
         mapIcons = MapIcons.render();
 
         LoginView login = new LoginView(backend, this::onLogin);
-        scene = new Scene(login, 1480, 920);
+        scene = new Scene(login, 1440, 900);
         scene.getStylesheets().add(ConsoleApp.class.getResource("/com/resqnet/console/css/resqnet.css").toExternalForm());
         stage.setTitle("RESQNET · Operator console");
         stage.getIcons().add(Logo.image(64));
@@ -58,10 +58,8 @@ public final class ConsoleApp extends Application {
         if (autoLogin != null && screenshots != null) {
             // documentation tour: capture the sign-in screen first
             javafx.animation.PauseTransition wait = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(2.5));
-            wait.setOnFinished(e -> {
-                ScreenshotTour.saveScene(scene, java.nio.file.Path.of(screenshots), "00-login.png");
-                login.autoLogin(autoLogin);
-            });
+            wait.setOnFinished(e -> ScreenshotTour.captureLogin(scene, java.nio.file.Path.of(screenshots),
+                    ScreenshotTour.sizes(), 0, () -> login.autoLogin(autoLogin)));
             wait.play();
         } else if (autoLogin != null) {
             login.autoLogin(autoLogin);
@@ -83,8 +81,8 @@ public final class ConsoleApp extends Application {
         }, ok -> {
             log.info("Live feed connected");
             state.loadAll();
-        }, message -> shell.toast(EventLevel.WARNING, "Live feed unavailable",
-                "JMS broker unreachable (" + message + "): data is refreshed through RMI only."));
+        }, message -> shell.toast(EventLevel.WARNING, "Live updates unavailable",
+                "The live update service cannot be reached (" + message + "). The information is refreshed every 30 s."));
         state.loadAll(); // immediate first paint
         state.startSync();
         String screenshots = System.getProperty("resqnet.screenshots");

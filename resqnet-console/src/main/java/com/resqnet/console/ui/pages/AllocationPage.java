@@ -15,6 +15,7 @@ import com.resqnet.console.ui.AppContext;
 import com.resqnet.console.ui.Icons;
 import com.resqnet.console.ui.Page;
 import com.resqnet.console.ui.Ui;
+import com.resqnet.console.ui.Ui.Tone;
 import com.resqnet.console.ui.dialogs.Dialogs;
 import java.util.Comparator;
 import java.util.List;
@@ -22,6 +23,8 @@ import java.util.Locale;
 import javafx.animation.PauseTransition;
 import javafx.collections.ListChangeListener;
 import javafx.collections.MapChangeListener;
+import javafx.geometry.HPos;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -30,7 +33,8 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
-import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -38,28 +42,27 @@ import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 import org.kordamp.ikonli.Ikon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignA;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignB;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignH;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignM;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignR;
-import org.kordamp.ikonli.materialdesign2.MaterialDesignS;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignT;
 
 /**
- * Resource allocation: the Python decision engine (CORBA) ranks the candidate teams with an explainable
- * score; the operator confirms and the Java server validates and commits the dispatch.
+ * Resource allocation. The decision engine ranks the teams that can reach an incident and explains each
+ * ranking; the operator chooses, and the coordination server validates the dispatch before the order leaves.
+ * (Technically: the engine is a Python program reached through CORBA, see the monitoring page.)
  */
 public final class AllocationPage extends Page {
 
-    private final VBox queue = new VBox(4);
-    private final VBox detail = new VBox(16);
-    private final CheckBox allCenters = new CheckBox("Show other centers");
+    private final VBox queue = new VBox();
+    private final VBox detail = new VBox(20);
+    private final CheckBox allCenters = new CheckBox("Include other centers");
     private final PauseTransition rerun = new PauseTransition(Duration.millis(900));
     private String selectedCode;
     private AllocationAdvice advice;
     private String engineError;
     private boolean loading;
+    private String explained;
 
     public AllocationPage(AppContext ctx) {
         super(ctx);
@@ -76,8 +79,13 @@ public final class AllocationPage extends Page {
     }
 
     @Override
+    public String navLabel() {
+        return "Allocation";
+    }
+
+    @Override
     public String subtitle() {
-        return "Decision engine recommendations (Python over CORBA), validated and committed by the Java server";
+        return "Choose the teams to send to incidents awaiting resources";
     }
 
     @Override
@@ -88,22 +96,22 @@ public final class AllocationPage extends Page {
     @Override
     protected Node build() {
         ConsoleState state = ctx.state();
-        allCenters.getStyleClass().add("text-small");
         allCenters.selectedProperty().addListener((o, a, b) -> renderQueue());
+        allCenters.setMinWidth(Region.USE_PREF_SIZE);
         ScrollPane queueScroll = new ScrollPane(queue);
         queueScroll.setFitToWidth(true);
-        VBox.setVgrow(queueScroll, Priority.ALWAYS);
-        VBox left = Ui.card("Awaiting resources", "Active incidents, by triage rank", null, queueScroll);
-        left.getChildren().add(1, allCenters);
-        left.setPrefWidth(390);
-        left.setMinWidth(360);
+        VBox left = Ui.panel("Open incidents", "Highest priority first", null, queueScroll);
+        left.getChildren().add(1, Ui.body(0, allCenters));
+        left.setMinWidth(290);
+        left.setPrefWidth(330);
+        left.setMaxWidth(360);
 
         ScrollPane detailScroll = new ScrollPane(detail);
         detailScroll.setFitToWidth(true);
         detailScroll.getStyleClass().add("page-scroll");
         HBox.setHgrow(detailScroll, Priority.ALWAYS);
 
-        HBox page = new HBox(18, left, detailScroll);
+        HBox page = new HBox(20, left, detailScroll);
         page.getStyleClass().add("page");
 
         rerun.setOnFinished(e -> {
@@ -118,7 +126,7 @@ public final class AllocationPage extends Page {
         state.priorities.addListener((MapChangeListener<String, IncidentPriorityDto>) c -> renderQueue());
         state.assignments.addListener((ListChangeListener<AssignmentDto>) c -> {
             renderDetail();
-            rerun.playFromStart(); // the fleet changed: refresh the engine advice
+            rerun.playFromStart(); // the fleet changed: ask for a fresh ranking
         });
         renderQueue();
         renderDetail();
@@ -131,7 +139,9 @@ public final class AllocationPage extends Page {
             select(code);
         } else if (selectedCode == null) {
             ctx.state().incidents.stream().filter(this::visibleInQueue)
-                    .min(Comparator.comparingInt(i -> rank(i.code()))).ifPresent(i -> select(i.code()));
+                    .min(Comparator.comparingInt((IncidentDto i) -> i.engagedTeams().isEmpty() ? 0 : 1)
+                            .thenComparingInt(i -> rank(i.code())))
+                    .ifPresent(i -> select(i.code()));
         }
     }
 
@@ -148,6 +158,7 @@ public final class AllocationPage extends Page {
         selectedCode = code;
         advice = null;
         engineError = null;
+        explained = null;
         renderQueue();
         recommend(true);
     }
@@ -160,44 +171,44 @@ public final class AllocationPage extends Page {
                 .sorted(Comparator.comparingInt((IncidentDto i) -> rank(i.code())).thenComparing(i -> -i.severity().level()))
                 .toList();
         if (items.isEmpty()) {
-            queue.getChildren().add(Ui.emptyState(MaterialDesignC.CHECK_ALL, "Nothing to allocate",
-                    "Every active incident of your center has resources."));
+            queue.getChildren().add(Ui.empty(MaterialDesignC.CHECK_ALL, "Nothing to allocate",
+                    "Every open incident of your center has its teams."));
+            return;
         }
-        for (IncidentDto i : items) {
-            IncidentPriorityDto p = ctx.state().priorities.get(i.code());
-            Label rank = Ui.label(p == null ? "-" : "#" + p.rank(), "rank-badge");
-            if (p != null && p.rank() == 1) {
-                rank.getStyleClass().add("first");
-            }
-            Region bar = new Region();
-            bar.setMinSize(4, 36);
-            bar.setMaxSize(4, 36);
-            bar.setStyle("-fx-background-color: " + Ui.severityColor(i.severity()) + "; -fx-background-radius: 2;");
-            Label title = Ui.label(i.title(), "text-primary", "text-small", "text-strong");
-            title.setMaxWidth(230);
-            Node teams = i.engagedTeams().isEmpty() ? Ui.badge("No team", "critical")
-                    : Ui.label(i.engagedTeams().size() + " team(s) engaged", "text-muted", "text-small");
-            VBox text = Ui.col(3, Ui.row(6, Ui.label(i.code(), "code-text"), Ui.label(i.centerCode(), "text-muted", "text-small")),
-                    title, teams);
-            HBox row = Ui.row(10, rank, bar, Ui.grow(text));
-            row.getStyleClass().add("list-row");
+        for (int k = 0; k < items.size(); k++) {
+            IncidentDto i = items.get(k);
+            Label title = Ui.label(i.title(), "text-strong", "text-small");
+            title.setMinWidth(0);
+            Label teams = i.engagedTeams().isEmpty() ? Ui.label("No team assigned", "text-attention", "text-xsmall")
+                    : Ui.label(i.engagedTeams().size() + " team" + (i.engagedTeams().size() > 1 ? "s" : "") + " assigned",
+                    "text-muted", "text-xsmall");
+            VBox text = Ui.col(3, Ui.row(8, Ui.code(i.code(), "text-xsmall"), Ui.label(i.centerCode(), "text-muted",
+                    "text-xsmall"), Ui.spacer(), Ui.label(Ui.elapsed(i.reportedAt()), "code-text", "text-xsmall")), title, teams);
+            text.setMinWidth(0);
+            HBox content = new HBox(Ui.grow(text));
+            content.getStyleClass().add("row-content");
+            HBox row = new HBox(Ui.severityBar(i.severity()), Ui.grow(content));
+            row.getStyleClass().addAll("list-row", "flush", "clickable");
             if (i.code().equals(selectedCode)) {
                 row.getStyleClass().add("selected");
+            }
+            if (k == items.size() - 1) {
+                row.getStyleClass().add("last");
             }
             row.setOnMouseClicked(e -> select(i.code()));
             queue.getChildren().add(row);
         }
     }
 
-    // ------------------------------------------------------------------ CORBA recommendation
+    // ------------------------------------------------------------------ recommendation
 
-    private void recommend(boolean showSpinner) {
+    private void recommend(boolean showProgress) {
         String code = selectedCode;
         if (code == null) {
             return;
         }
-        loading = showSpinner;
-        if (showSpinner) {
+        loading = showProgress;
+        if (showProgress) {
             renderDetail();
         }
         Async.run(() -> ctx.backend().allocation().recommend(ctx.backend().token(), code, 5), result -> {
@@ -221,164 +232,206 @@ public final class AllocationPage extends Page {
         detail.getChildren().clear();
         IncidentDto incident = selectedCode == null ? null : ctx.state().incident(selectedCode).orElse(null);
         if (incident == null) {
-            detail.getChildren().add(Ui.emptyState(MaterialDesignT.TRANSIT_CONNECTION_VARIANT, "Select an incident",
-                    "The decision engine ranks the available teams for it."));
+            detail.getChildren().add(Ui.panel(null, null, null, Ui.empty(MaterialDesignT.TRANSIT_CONNECTION_VARIANT,
+                    "Select an incident", "The teams able to reach it are ranked here, with the reason for each ranking.")));
             return;
         }
-        detail.getChildren().add(incidentHeader(incident));
+        detail.getChildren().add(summary(incident));
         if (!incident.isActive()) {
-            detail.getChildren().add(banner("error-banner", MaterialDesignC.CHECK_CIRCLE_OUTLINE, "#3dd68c",
-                    "This incident is " + incident.status().label().toLowerCase(Locale.ROOT) + ": no allocation needed."));
+            detail.getChildren().add(Ui.notice(Tone.OK, MaterialDesignC.CHECK_CIRCLE_OUTLINE, "No allocation needed",
+                    "This incident is " + Ui.incidentStatusText(incident.status()).toLowerCase(Locale.ROOT) + "."));
             return;
+        }
+        boolean mine = incident.centerCode().equals(ctx.backend().centerCode());
+        if (!mine) {
+            detail.getChildren().add(Ui.notice(Tone.NEUTRAL, MaterialDesignA.ACCOUNT_LOCK_OUTLINE, null,
+                    "This incident is handled by " + incident.centerCode() + ". You can see the recommendations; only "
+                            + incident.centerCode() + " can dispatch teams to it."));
         }
         if (loading) {
-            ProgressIndicator spinner = new ProgressIndicator();
-            spinner.setPrefSize(26, 26);
-            detail.getChildren().add(Ui.row(12, spinner, Ui.label("Asking the decision engine over CORBA/IIOP...", "text-secondary")));
+            ProgressIndicator progress = new ProgressIndicator();
+            progress.setPrefSize(22, 22);
+            detail.getChildren().add(Ui.panel(null, null, null, Ui.body(0, Ui.row(12, progress,
+                    Ui.label("Ranking the teams able to reach this incident...", "text-secondary")))));
         } else if (engineError != null) {
-            detail.getChildren().add(engineDown(incident));
+            detail.getChildren().addAll(Ui.notice(Tone.CRITICAL, MaterialDesignA.ALERT_OCTAGON_OUTLINE,
+                    "Recommendations unavailable", "The decision engine cannot be reached (" + engineError + "). You can "
+                            + "still dispatch manually: the coordination server checks availability and radio contact "
+                            + "before any order is sent."), manualDispatch(incident, mine));
         } else if (advice != null) {
-            detail.getChildren().add(engineBanner());
             advice.warnings().forEach(w -> detail.getChildren().add(
-                    banner("warning-banner", MaterialDesignA.ALERT_OUTLINE, "#f5c04a", w)));
-            FlowPane cards = new FlowPane(14, 14);
-            List<TeamRecommendation> recommendations = advice.recommendations();
-            for (int k = 0; k < recommendations.size(); k++) {
-                cards.getChildren().add(recommendationCard(incident, recommendations.get(k), k + 1));
-            }
-            if (recommendations.isEmpty()) {
-                cards.getChildren().add(Ui.emptyState(MaterialDesignA.ACCOUNT_ALERT_OUTLINE, "No dispatchable team",
-                        "Every reachable team is engaged or out of service. Consider mutual aid or wait for a team to return."));
-            }
-            detail.getChildren().addAll(Ui.label("RECOMMENDED TEAMS", "section-label"), cards);
+                    Ui.notice(Tone.ATTENTION, MaterialDesignA.ALERT_OUTLINE, null, w)));
+            detail.getChildren().add(recommendations(incident, mine));
+            advice.recommendations().stream()
+                    .filter(r -> r.teamCode().equals(explained == null ? firstCode() : explained))
+                    .findFirst().ifPresent(r -> detail.getChildren().add(explanation(r)));
         }
-        detail.getChildren().add(assignmentsCard(incident));
+        detail.getChildren().add(assigned(incident));
     }
 
-    private VBox incidentHeader(IncidentDto i) {
-        Label title = Ui.label(i.title(), "card-title");
-        title.setStyle("-fx-font-size: 17px;");
+    private String firstCode() {
+        return advice.recommendations().isEmpty() ? "" : advice.recommendations().get(0).teamCode();
+    }
+
+    private VBox summary(IncidentDto i) {
         IncidentPriorityDto p = ctx.state().priorities.get(i.code());
-        Button refresh = Ui.ghost("Ask the engine again", MaterialDesignR.REFRESH);
-        refresh.setOnAction(e -> recommend(true));
-        Button onMap = Ui.ghost(null, MaterialDesignM.MAP_MARKER_OUTLINE);
-        Ui.tip(onMap, "Show on the live map");
+        Button onMap = Ui.iconButton(MaterialDesignM.MAP_MARKER_OUTLINE, "Show on the map");
         onMap.setOnAction(e -> ctx.shell().navigate("map", "incident:" + i.code()));
-        HBox facts = Ui.row(18,
-                fact(MaterialDesignM.MAP_MARKER_OUTLINE, i.address() == null ? i.location().toString() : i.address()),
-                fact(MaterialDesignA.ACCOUNT_INJURY_OUTLINE, i.estimatedVictims() + " victim(s)"),
-                fact(MaterialDesignT.TIMER_SAND, "waiting " + Ui.elapsed(i.reportedAt())),
-                fact(MaterialDesignA.ACCOUNT_GROUP_OUTLINE, i.engagedTeams().isEmpty() ? "no team engaged"
-                        : String.join(", ", i.engagedTeams())));
-        VBox box = Ui.col(10,
-                Ui.row(12, Ui.toneIcon(Icons.category(i.category()), tone(i), 20, "type-icon"),
-                        Ui.grow(Ui.col(3, Ui.row(8, Ui.label(i.code(), "code-text"), Ui.severityBadge(i.severity()),
-                                Ui.incidentStatusBadge(i.status()), Ui.badge(i.centerCode(), "outline")), title)),
-                        onMap, refresh),
-                facts);
+        Button open = Ui.small(Ui.secondary("Incident details", null));
+        open.setOnAction(e -> ctx.shell().navigate("incidents", i.code()));
+        HBox top = Ui.row(10, Ui.icon(Icons.category(i.category()), 16, "icon-muted"), Ui.code(i.code()),
+                Ui.tag(i.centerCode(), "code"), Ui.label(i.category().label(), "text-muted", "text-small"), Ui.spacer(),
+                onMap, open);
+        HBox state = Ui.row(16, Ui.severity(i.severity()), Ui.incidentStatus(i.status()));
+        HBox facts = Ui.row(28,
+                fact("Location", Ui.place(i)),
+                fact("Casualties", i.estimatedVictims() + " estimated"),
+                fact("Elapsed", Ui.elapsed(i.reportedAt()) + " since report"),
+                fact("Teams assigned", i.engagedTeams().isEmpty() ? "None" : String.join(", ", i.engagedTeams())));
+        facts.setAlignment(Pos.TOP_LEFT);
+        VBox body = Ui.body(10, top, Ui.wrapped(i.title(), "text-large"), state, facts);
         if (p != null) {
-            Label why = Ui.label("Triage #" + p.rank() + " (" + Ui.number(p.score(), 0) + "/100): " + p.rationale(),
-                    "text-muted", "text-small");
-            why.setWrapText(true);
-            box.getChildren().add(why);
+            body.getChildren().add(Ui.wrapped("Priority #" + p.rank() + " of open incidents: " + p.rationale(),
+                    "text-muted", "text-small"));
         }
-        box.getStyleClass().add("card");
-        return box;
+        return Ui.panel(null, null, null, body);
     }
 
-    private static HBox fact(Ikon ikon, String text) {
-        return Ui.row(6, Ui.icon(ikon, 15, "#98a6bf"), Ui.label(text, "text-secondary", "text-small"));
+    private static VBox fact(String label, String value) {
+        Label v = Ui.wrapped(value, "fact-value");
+        v.setMaxWidth(260);
+        return Ui.col(2, Ui.label(label, "fact-label"), v);
     }
 
-    private HBox engineBanner() {
-        Label summary = Ui.label(advice.summary(), "text-primary", "text-strong");
-        summary.setWrapText(true);
-        Label metrics = Ui.label(String.format(Locale.ENGLISH,
-                "Engine %s  ·  computed in %.2f ms (Python)  ·  IIOP round trip %.2f ms (Java)  ·  %d evaluated, %d excluded  ·  %d team(s) advised",
-                advice.engineVersion(), advice.engineComputeMillis(), advice.roundTripMillis(), advice.candidatesEvaluated(),
-                advice.candidatesExcluded(), advice.suggestedTeamCount()), "text-secondary", "text-small");
-        metrics.setWrapText(true);
-        HBox banner = Ui.row(12, Ui.toneIcon(MaterialDesignB.BRAIN, "violet", 20, "kpi-icon"),
-                Ui.grow(Ui.col(3, summary, metrics)), Ui.badge("CORBA", "violet"));
-        banner.getStyleClass().add("engine-banner");
-        return banner;
+    private VBox recommendations(IncidentDto incident, boolean mine) {
+        Button again = Ui.small(Ui.secondary("Recalculate", MaterialDesignR.REFRESH));
+        again.setOnAction(e -> recommend(true));
+        String subtitle = advice.recommendations().isEmpty() ? "No team can be proposed"
+                : advice.suggestedTeamCount() + " team" + (advice.suggestedTeamCount() > 1 ? "s" : "")
+                + " suggested for this incident · " + advice.candidatesEvaluated() + " teams considered";
+        VBox body = new VBox();
+        if (advice.recommendations().isEmpty()) {
+            body.getChildren().add(Ui.empty(MaterialDesignA.ACCOUNT_ALERT_OUTLINE, "No team can be dispatched",
+                    "Every team able to reach this incident is committed or out of service. Ask another center for "
+                            + "mutual aid, or wait for a team to return."));
+        } else {
+            HBox header = new HBox(12, Ui.width(Ui.overline("#"), 22), Ui.grow(Ui.overline("Team and reason")),
+                    Ui.width(Ui.overline("Arrival"), 70), Ui.width(Ui.overline("Match"), 84), Ui.width(new Region(), 110));
+            header.getStyleClass().add("list-header");
+            body.getChildren().add(header);
+            List<TeamRecommendation> list = advice.recommendations();
+            for (int k = 0; k < list.size(); k++) {
+                body.getChildren().add(recommendationRow(incident, list.get(k), k + 1, mine, k == list.size() - 1));
+            }
+        }
+        VBox panel = Ui.panel("Recommended teams", subtitle, again, body);
+        Label footnote = Ui.wrapped("Ranking by the RESQNET decision engine " + advice.engineVersion() + ". The "
+                + "coordination server checks availability and radio contact before any order is sent.", "form-hint");
+        Ui.tip(footnote, String.format(Locale.ENGLISH, "Computed in %.2f ms by the engine (%.2f ms including the call). "
+                        + "%d teams ranked, %d not considered because they are committed, unreachable or out of service.",
+                advice.engineComputeMillis(), advice.roundTripMillis(), advice.candidatesEvaluated(),
+                advice.candidatesExcluded()));
+        VBox.setMargin(footnote, new Insets(0, 16, 12, 16));
+        panel.getChildren().add(footnote);
+        return panel;
     }
 
-    private VBox recommendationCard(IncidentDto incident, TeamRecommendation r, int rank) {
-        boolean mine = incident.centerCode().equals(ctx.backend().centerCode());
-        Label rankLabel = Ui.label(String.valueOf(rank), "rank-badge");
+    private HBox recommendationRow(IncidentDto incident, TeamRecommendation r, int rank, boolean mine, boolean last) {
+        Label rankLabel = Ui.width(Ui.label(String.valueOf(rank), "code-text"), 22);
         if (rank == 1) {
-            rankLabel.getStyleClass().add("first");
+            rankLabel.getStyleClass().add("text-strong");
         }
-        HBox tags = Ui.row(6, Ui.label(r.teamType() == null ? "" : r.teamType().label(), "text-muted", "text-small"),
-                Ui.badge(r.centerCode() == null ? "?" : r.centerCode(), "outline"));
+        HBox meta = Ui.row(8, Ui.label(r.teamType() == null ? "" : r.teamType().label(), "text-muted", "text-xsmall"),
+                Ui.tag(r.centerCode() == null ? "?" : r.centerCode(), "code"));
         if (r.crossCenter()) {
-            tags.getChildren().add(Ui.badge("MUTUAL AID", "violet"));
+            meta.getChildren().add(Ui.tip(Ui.tag("Mutual aid"), "Belongs to " + r.centerCode() + ": that center must accept the request"));
         }
-        VBox score = Ui.col(0, Ui.label(Ui.number(r.score(), 0), "score-value"), Ui.label("/ 100", "text-muted", "text-small"));
-        score.setAlignment(Pos.CENTER_RIGHT);
-        Ui.fixed(score);
-        HBox head = Ui.row(12, rankLabel,
-                Ui.toneIcon(r.teamType() == null ? MaterialDesignA.ACCOUNT : Icons.teamType(r.teamType()), "info", 19, "type-icon"),
-                Ui.grow(Ui.col(3, Ui.row(8, Ui.label(r.teamCode(), "code-text", "text-strong")),
-                        Ui.label(r.teamName(), "text-secondary", "text-small"), tags)), score);
+        Label reason = Ui.wrapped(r.rationale(), "text-secondary", "text-small");
+        VBox team = Ui.col(4, Ui.row(8, r.teamType() == null ? new Region() : Ui.icon(Icons.teamType(r.teamType()), 15,
+                "icon-muted"), Ui.code(r.teamCode(), "text-strong"), Ui.label(r.teamName(), "text-small")), meta, reason);
+        HBox.setHgrow(team, Priority.ALWAYS);
+        team.setMinWidth(180);
 
-        HBox metrics = Ui.row(14, fact(MaterialDesignT.TIMER_OUTLINE, "ETA " + Ui.number(r.etaMinutes(), 1) + " min"),
-                fact(MaterialDesignM.MAP_MARKER_DISTANCE, Ui.number(r.distanceKm(), 1) + " km by road"));
-        Label rationale = Ui.label(r.rationale(), "text-secondary", "text-small");
-        rationale.setWrapText(true);
-
-        VBox factors = new VBox(7);
-        for (ScoreFactor f : r.factors()) {
-            Label name = Ui.label(f.label(), "factor-label");
-            name.setMinWidth(112);
-            name.setPrefWidth(112);
-            HBox bar = Ui.grow(Ui.row(0, Ui.grow(Ui.bar(f.normalized(), f.normalized() > 0.75 ? "low"
-                    : f.normalized() > 0.4 ? "accent" : "high"))));
-            Label weight = Ui.label("×" + Ui.number(f.weight(), 2), "factor-detail", "mono");
-            weight.setMinWidth(44);
-            Label points = Ui.label("+" + Ui.number(f.contribution(), 1), "factor-label", "mono");
-            points.setMinWidth(44);
-            points.setAlignment(Pos.CENTER_RIGHT);
-            HBox row = Ui.row(10, name, bar, weight, points);
-            Ui.tip(row, f.detail());
-            factors.getChildren().add(row);
-        }
+        VBox arrival = Ui.width(Ui.col(1, Ui.label(Ui.number(r.etaMinutes(), 0) + " min", "mono", "text-small"),
+                Ui.label(Ui.number(r.distanceKm(), 1) + " km", "text-muted", "text-xsmall")), 70);
+        VBox match = Ui.width(Ui.col(5, Ui.label(Ui.number(r.score(), 0) + " / 100", "mono", "text-small"),
+                Ui.meter(r.score() / 100.0, 72)), 84);
 
         Button action;
         if (r.crossCenter()) {
-            action = Ui.button("Request mutual aid from " + r.centerCode(), MaterialDesignH.HANDSHAKE_OUTLINE, "btn-ghost");
+            action = Ui.small(Ui.secondary("Request aid", null));
+            Ui.tip(action, "Ask " + r.centerCode() + " to lend " + r.teamCode());
             action.setOnAction(e -> requestMutualAid(incident, r));
         } else {
-            action = Ui.primary("Dispatch " + r.teamCode(), MaterialDesignS.SEND);
+            action = Ui.small(rank == 1 ? Ui.primary("Dispatch", null) : Ui.secondary("Dispatch", null));
+            Ui.tip(action, "Send " + r.teamCode() + " to " + incident.code());
             action.setOnAction(e -> dispatch(incident, r.teamCode(), r));
         }
-        action.setMaxWidth(Double.MAX_VALUE);
         action.setDisable(!mine);
-        if (!mine) {
-            Ui.tip(action, "Only " + incident.centerCode() + " can dispatch teams to this incident");
-        }
+        Ui.stopClicks(action);
+        HBox actionBox = Ui.width(new HBox(action), 110);
+        actionBox.setAlignment(Pos.TOP_RIGHT);
 
-        VBox card = new VBox(12, head, metrics, rationale, Ui.hline(), Ui.label("SCORE BREAKDOWN", "section-label"),
-                factors, action);
-        card.getStyleClass().add("rec-card");
-        if (rank == 1) {
-            card.getStyleClass().add("best");
+        HBox content = new HBox(12, rankLabel, team, arrival, match, actionBox);
+        content.setAlignment(Pos.TOP_LEFT);
+        content.getStyleClass().add("row-content");
+        content.setPadding(new Insets(12, 16, 12, 16));
+        HBox row = new HBox(Ui.grow(content));
+        row.getStyleClass().addAll("list-row", "flush", "clickable");
+        if (r.teamCode().equals(explained == null ? firstCode() : explained)) {
+            row.getStyleClass().add("selected");
         }
-        card.setPrefWidth(370);
-        card.setMinWidth(330);
-        return card;
+        if (last) {
+            row.getStyleClass().add("last");
+        }
+        row.setOnMouseClicked(e -> {
+            explained = r.teamCode();
+            renderDetail();
+        });
+        Ui.tip(row, "Select to see why " + r.teamCode() + " is ranked " + rank);
+        return row;
+    }
+
+    /** Plain-language explanation of one ranking: each factor, how it was assessed, its weight and its points. */
+    private VBox explanation(TeamRecommendation r) {
+        GridPane grid = new GridPane();
+        grid.setHgap(16);
+        grid.setVgap(9);
+        ColumnConstraints name = new ColumnConstraints(118);
+        ColumnConstraints detailColumn = new ColumnConstraints();
+        detailColumn.setHgrow(Priority.ALWAYS);
+        ColumnConstraints weight = new ColumnConstraints(60);
+        weight.setHalignment(HPos.RIGHT);
+        ColumnConstraints points = new ColumnConstraints(70);
+        points.setHalignment(HPos.RIGHT);
+        grid.getColumnConstraints().addAll(name, detailColumn, weight, points);
+        grid.addRow(0, Ui.overline("Factor"), Ui.overline("How it was assessed"), Ui.overline("Weight"),
+                Ui.overline("Points"));
+        int row = 1;
+        for (ScoreFactor f : r.factors()) {
+            grid.addRow(row++, Ui.label(f.label(), "text-strong", "text-small"),
+                    Ui.wrapped(f.detail() == null ? "" : f.detail(), "text-secondary", "text-small"),
+                    Ui.label(Ui.number(f.weight() * 100, 0) + " %", "mono", "text-small"),
+                    Ui.label("+" + Ui.number(f.contribution(), 1), "mono", "text-small"));
+        }
+        grid.add(Ui.rule(), 0, row++, 4, 1);
+        grid.add(Ui.label("Match score", "text-strong", "text-small"), 0, row);
+        grid.add(Ui.label(Ui.number(r.score(), 0) + " / 100", "mono", "text-strong", "text-small"), 3, row);
+        return Ui.panel("Why " + r.teamCode() + " is proposed",
+                "Each factor is scored from 0 to 1, then weighted according to the severity of the incident",
+                null, Ui.body(0, grid));
     }
 
     private void dispatch(IncidentDto incident, String teamCode, TeamRecommendation r) {
-        String detail = r == null ? "Manual dispatch (no engine advice)."
-                : String.format(Locale.ENGLISH, "Engine score %.0f/100, ETA %.0f min.", r.score(), r.etaMinutes());
+        String arrival = r == null ? "" : String.format(Locale.ENGLISH, "Estimated arrival %.0f min (%.1f km). ",
+                r.etaMinutes(), r.distanceKm());
         Dialogs.confirm(ctx, "Dispatch " + teamCode + " to " + incident.code() + "?",
-                detail + " The Java server validates availability and radio link, records the assignment, "
-                        + "then sends the order to the unit over the JMS dispatch queue.",
+                arrival + "The coordination server checks that the team is still available and reachable, records the "
+                        + "assignment, then sends the order to the unit.",
                 "Dispatch " + teamCode, false,
                 () -> Async.run(() -> ctx.backend().allocation().dispatch(ctx.backend().token(), incident.code(), teamCode),
-                        a -> ctx.shell().success(teamCode + " dispatched to " + incident.code() + ": order sent over JMS"),
+                        a -> ctx.shell().success(teamCode + " dispatched to " + incident.code() + ". The order has been sent "
+                                + "to the unit."),
                         message -> {
                             ctx.shell().error(message);
                             recommend(false);
@@ -386,84 +439,77 @@ public final class AllocationPage extends Page {
     }
 
     private void requestMutualAid(IncidentDto incident, TeamRecommendation r) {
-        TextArea message = new TextArea("Requesting " + r.teamCode() + " for " + incident.title().toLowerCase(Locale.ROOT));
+        TextArea message = new TextArea("Requesting " + r.teamCode() + " for: " + incident.title());
         message.setPrefRowCount(3);
         message.setWrapText(true);
-        Button cancel = Ui.ghost("Cancel", null);
-        Button send = Ui.primary("Send request", MaterialDesignS.SEND);
-        VBox card = Dialogs.card("Mutual aid from " + r.centerCode(),
-                r.teamCode() + " belongs to " + r.centerCode() + ". The request is delivered to that center over JMS "
-                        + "(message selector on targetCenter); if accepted, the team is dispatched immediately.",
-                message, 500, cancel, send);
+        Button cancel = Ui.secondary("Cancel", null);
+        Button send = Ui.primary("Send request", null);
+        VBox card = Dialogs.card("Request " + r.teamCode() + " from " + r.centerCode() + "?",
+                r.teamCode() + " belongs to " + r.centerCode() + ". The request reaches that center immediately; the team "
+                        + "is dispatched as soon as they accept.", Ui.col(6, Ui.label("Message", "form-label"), message),
+                500, cancel, send);
         cancel.setOnAction(e -> ctx.shell().closeDialog());
         send.setOnAction(e -> Async.run(() -> ctx.backend().coordination().requestMutualAid(ctx.backend().token(),
                         incident.code(), r.teamCode(), message.getText()),
                 aid -> {
                     ctx.shell().closeDialog();
-                    ctx.shell().success("Mutual-aid request #" + aid.id() + " sent to " + aid.targetCenter());
+                    ctx.shell().success("Request sent to " + aid.targetCenter() + " for " + aid.teamCode());
                 }, ctx.shell()::error));
         ctx.shell().showDialog(card);
     }
 
-    /** Graceful degradation: the engine is unreachable, the operator can still dispatch manually. */
-    private VBox engineDown(IncidentDto incident) {
-        VBox box = new VBox(12);
-        box.getChildren().add(banner("error-banner", MaterialDesignA.ALERT_OCTAGON_OUTLINE, "#ff6b6d",
-                "Decision engine unavailable: " + engineError + ". Manual dispatch remains possible; the Java server still "
-                        + "validates every assignment."));
-        TeamDto[] candidates = ctx.state().teams.stream()
+    /** Degraded mode: the engine is unreachable, the operator dispatches from the nearest available teams. */
+    private VBox manualDispatch(IncidentDto incident, boolean mine) {
+        List<TeamDto> candidates = ctx.state().teams.stream()
                 .filter(t -> t.centerCode().equals(ctx.backend().centerCode()))
                 .filter(t -> t.status().isDispatchable() && t.link() == LinkStatus.ONLINE)
                 .sorted(Comparator.comparingDouble(t -> GeoMath.haversineKm(t.position(), incident.location())))
-                .toArray(TeamDto[]::new);
-        VBox list = new VBox(4);
-        for (TeamDto t : candidates) {
+                .toList();
+        VBox list = new VBox();
+        for (int k = 0; k < candidates.size(); k++) {
+            TeamDto t = candidates.get(k);
             double km = GeoMath.haversineKm(t.position(), incident.location());
-            Button go = Ui.button("Dispatch", MaterialDesignS.SEND, "btn-ghost");
-            go.getStyleClass().add("btn-small");
+            Button go = Ui.small(Ui.secondary("Dispatch", null));
+            go.setDisable(!mine);
             go.setOnAction(e -> dispatch(incident, t.code(), null));
-            HBox row = Ui.row(10, Ui.toneIcon(Icons.teamType(t.type()), "info", 15, "feed-icon"),
-                    Ui.grow(Ui.col(2, Ui.label(t.code() + "  ·  " + t.name(), "text-primary", "text-small"),
-                            Ui.label(t.type().label() + " · " + Ui.number(km, 1) + " km straight line", "text-muted", "text-small"))), go);
+            HBox row = Ui.row(12, Ui.icon(Icons.teamType(t.type()), 16, "icon-muted"),
+                    Ui.grow(Ui.col(2, Ui.row(8, Ui.code(t.code(), "text-strong"), Ui.label(t.name(), "text-small")),
+                            Ui.label(t.type().label() + " · " + Ui.number(km, 1) + " km in a straight line", "text-muted",
+                                    "text-xsmall"))), go);
             row.getStyleClass().add("list-row");
+            if (k == candidates.size() - 1) {
+                row.getStyleClass().add("last");
+            }
             list.getChildren().add(row);
         }
-        if (candidates.length == 0) {
-            list.getChildren().add(Ui.label("No reachable team available in your center.", "text-muted"));
+        if (candidates.isEmpty()) {
+            list.getChildren().add(Ui.empty(null, "No team available in your center", null));
         }
-        box.getChildren().add(Ui.card("Manual dispatch", "Available teams of your center, closest first", null, list));
-        return box;
+        return Ui.panel("Manual dispatch", "Available teams of your center, nearest first", null, list);
     }
 
-    private VBox assignmentsCard(IncidentDto incident) {
-        VBox list = new VBox(4);
-        ctx.state().assignments.stream().filter(a -> a.incidentCode().equals(incident.code())).forEach(a -> {
-            String engine = a.engineScore() == null ? "manual" : "engine " + Ui.number(a.engineScore(), 0) + "/100";
-            HBox row = Ui.row(10, Ui.toneIcon(Icons.teamType(a.teamType()), "info", 15, "feed-icon"),
-                    Ui.grow(Ui.col(2, Ui.row(8, Ui.label(a.teamCode(), "code-text"), Ui.badge(a.status().label(),
-                                    a.status().name().equals("ON_SCENE") ? "violet" : "info"),
-                            a.mutualAid() ? Ui.badge("MUTUAL AID", "violet") : new Region()),
-                            Ui.label("Dispatched " + Ui.ago(a.assignedAt()) + " by " + a.assignedBy() + " · " + engine,
-                                    "text-muted", "text-small"))));
+    private VBox assigned(IncidentDto incident) {
+        VBox list = new VBox();
+        List<AssignmentDto> assignments = ctx.state().assignments.stream()
+                .filter(a -> a.incidentCode().equals(incident.code())).toList();
+        for (int k = 0; k < assignments.size(); k++) {
+            AssignmentDto a = assignments.get(k);
+            String origin = a.engineScore() == null ? "manual dispatch" : "recommended " + Ui.number(a.engineScore(), 0) + "/100";
+            HBox row = Ui.row(12, a.teamType() == null ? new Region() : Ui.icon(Icons.teamType(a.teamType()), 16, "icon-muted"),
+                    Ui.width(Ui.code(a.teamCode(), "text-strong"), 64),
+                    Ui.width(new HBox(Ui.status(Tone.ACTIVE, a.status().label())), 120),
+                    Ui.grow(Ui.label("Dispatched " + Ui.ago(a.assignedAt()) + " by " + a.assignedBy() + " · " + origin,
+                            "text-muted", "text-small")),
+                    a.mutualAid() ? Ui.tag("Mutual aid") : new Region());
             row.getStyleClass().add("list-row");
+            if (k == assignments.size() - 1) {
+                row.getStyleClass().add("last");
+            }
             list.getChildren().add(row);
-        });
-        if (list.getChildren().isEmpty()) {
-            list.getChildren().add(Ui.label("No team engaged on this incident yet.", "text-muted", "text-small"));
         }
-        return Ui.card("Engaged teams", "Live status reported by the units over JMS", null, list);
-    }
-
-    private static HBox banner(String style, Ikon ikon, String color, String text) {
-        Label label = Ui.label(text, "text-primary", "text-small");
-        label.setWrapText(true);
-        HBox box = Ui.row(10, Ui.icon(ikon, 17, color), Ui.grow(label));
-        box.getStyleClass().add(style);
-        return box;
-    }
-
-    private static String tone(IncidentDto i) {
-        String tone = Ui.severityTone(i.severity());
-        return tone.equals("moderate") ? "warning" : tone.equals("low") ? "success" : tone;
+        if (assignments.isEmpty()) {
+            list.getChildren().add(Ui.body(0, Ui.label("No team assigned to this incident yet.", "text-muted", "text-small")));
+        }
+        return Ui.panel("Assigned teams", "Status reported by the units in the field", null, list);
     }
 }

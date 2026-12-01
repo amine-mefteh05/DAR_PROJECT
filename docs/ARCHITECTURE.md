@@ -179,11 +179,11 @@ have `closed_at`, and resolved incidents must have a terminal status.
 
 | Failure | Behaviour |
 |---|---|
-| Decision engine down | `TRANSIENT` raised by JacORB in about 0.1 s (no retries) → `ServiceUnavailableException`; the console shows an explicit banner and offers manual dispatch; triage keeps the last ranking; health monitor marks the engine DOWN and journals it. |
+| Decision engine down | `TRANSIENT` raised by JacORB in about 0.1 s (no retries) → `ServiceUnavailableException`; the console shows "Recommendations unavailable" (allocation page and top bar) and offers manual dispatch; triage keeps the last ranking; health monitor marks the engine DOWN and journals it. |
 | Broker down | The server's single publisher thread keeps events in a bounded queue (20 000), retries the connection every 3 s and re-queues a message whose send failed; health shows DOWN; consoles keep working through RMI and resynchronise every 30 s. |
 | Database down | Remote calls fail after the pool timeout (5 s) with `ServiceUnavailableException` ("The database is unavailable, please retry in a moment"); the probe reports DOWN and the change is broadcast over JMS at once (it cannot be journaled while the database is down); the pool reconnects by itself once PostgreSQL is back. Observed by stopping the container for 25 s: DOWN detected after about 7 s, first sign-in after the restart successful (72 ms), data intact (named volume `pgdata`). |
 | Field unit silent | Declared LOST after 8 s, alert to every center (CRITICAL when on a mission); the unit cannot be dispatched until its link is back. |
-| Server unreachable from a console | Calls fail with a clear message, the RMI status chip turns red, the login screen offers a retry. |
+| Server unreachable from a console | Calls fail with a clear message, the top bar shows "Server unreachable" in red, the sign-in screen offers a retry. |
 
 ## 8. Security measures
 

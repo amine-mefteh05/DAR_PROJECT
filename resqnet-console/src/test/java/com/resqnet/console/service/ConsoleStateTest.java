@@ -104,7 +104,7 @@ class ConsoleStateTest {
         assertThat(onFx(() -> state.journal.stream().map(SystemEventDto::id).toList())).containsExactly(3L, 2L, 1L);
         List<ConsoleState.Notice> notices = onFx(() -> List.copyOf(state.notices));
         assertThat(notices).singleElement().satisfies(n -> {
-            assertThat(n.title()).isEqualTo("Radio link lost");
+            assertThat(n.title()).isEqualTo("Signal lost");
             assertThat(n.level()).isEqualTo(EventLevel.CRITICAL);
             assertThat(n.target()).isEqualTo("monitoring");
         });

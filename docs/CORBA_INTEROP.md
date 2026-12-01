@@ -97,8 +97,10 @@ Manual, with the stack running:
 
 1. `docker logs -f resqnet-decision-engine` shows one line per request, e.g.
    `recommendTeams INC-2026-0107 FIRE sev=4 candidates=10 excluded=6 -> FIR-02 (73.1) in 0.30 ms`.
-2. In the console, *Resource allocation* displays the engine version, the time measured **inside Python**
-   and the **IIOP round trip measured in Java**, plus the factor breakdown.
-3. `docker stop resqnet-decision-engine`: the next request shows "Decision engine unavailable" and the
+2. In the console, *Resource allocation* names the engine version under the recommendations; hovering that
+   line shows the time measured **inside Python** and the **round trip measured in Java**, and the
+   "Why ... is proposed" panel shows the factor breakdown. *System monitoring* lists every ranking with its
+   IIOP round trip in the event journal.
+3. `docker stop resqnet-decision-engine`: the next request shows "Recommendations unavailable" and the
    manual-dispatch fallback; *System monitoring* turns the CORBA probe DOWN within 5 s.
    `docker start resqnet-decision-engine` restores it automatically.
