@@ -13,7 +13,8 @@ dependency-reduced-pom.xml
 .classpath
 .factorypath
 *.swp
-
+# Presentation files
+presentation/
 # Python
 __pycache__/
 *.py[cod]
